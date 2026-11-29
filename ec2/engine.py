@@ -1,0 +1,933 @@
+# EC2 - public domain (Unlicense). See LICENSE.
+"""Solo-game adapter over the real EC1 rules and turn-resolution engine."""
+from __future__ import annotations
+
+import json
+import os
+import re
+import shutil
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from . import paths
+
+paths.ensure_estcon()
+
+from estcon import config as ec_config  # noqa: E402
+from estcon import dropin  # noqa: E402
+from estcon import maint  # noqa: E402
+from estcon import rules as R  # noqa: E402
+from estcon import state  # noqa: E402
+from estcon.formats import (  # noqa: E402
+    ARMY, BB, CA, DD, ET, GB, SB, SC, TT,
+    SHIP_SPEED, UNIT_COST, UNIT_NAMES, UNIT_PLURALS,
+)
+from estcon.helptext import ROE_SCALE  # noqa: E402
+from estcon.game import SHIP_ATTR  # noqa: E402
+from estcon.maint import travel_years  # noqa: E402
+from estcon.state import GRID, MAX_FLEETS, fill_intel  # noqa: E402
+
+PLAYER_EMPIRE = 1
+NAME_LIMIT = 20
+MAX_BODY_NAME = 40
+TAX_MIN, TAX_MAX = 0, 100
+DIFFICULTIES = ("classic", "easy", "normal", "hard")
+
+UNIT_BY_ALIAS = {}
+for _u, _n in UNIT_NAMES.items():
+    UNIT_BY_ALIAS[str(_u)] = _u
+    UNIT_BY_ALIAS[_n.lower()] = _u
+    UNIT_BY_ALIAS[UNIT_PLURALS[_u].lower()] = _u
+UNIT_BY_ALIAS.update({
+    "dd": DD, "destroyer": DD, "destroyers": DD,
+    "ca": CA, "cruiser": CA, "cruisers": CA,
+    "bb": BB, "battleship": BB, "battleships": BB,
+    "sc": SC, "scout": SC, "scouts": SC,
+    "tt": TT, "transport": TT, "transports": TT,
+    "troop transport": TT, "troop transports": TT,
+    "et": ET, "etac": ET, "etacs": ET,
+    "sb": SB, "starbase": SB, "starbases": SB,
+    "army": ARMY, "armies": ARMY,
+    "gb": GB, "battery": GB, "batteries": GB,
+    "ground battery": GB, "ground batteries": GB,
+})
+
+SHIP_UNITS = (DD, CA, BB, SC, TT, ET)
+BUILD_UNITS = (DD, CA, BB, SC, TT, ET, SB, ARMY, GB)
+
+# Short ROE labels for the slider / picker.
+ROE_LABELS = {
+    0: "Never fight",
+    1: "Defenceless only",
+    2: "Fight at 4:1 or better",
+    3: "Fight at 3:1 or better",
+    4: "Fight at 2:1 or better",
+    5: "Fight at 3:2 or better",
+    6: "Fight if equal or stronger",
+    7: "Fight even when outgunned 3:2",
+    8: "Fight even when outgunned 2:1",
+    9: "Fight even when outgunned 3:1",
+    10: "Always fight",
+}
+
+SECTOR_RE = re.compile(r"\((\d+),(\d+)\)")
+XY_RE = re.compile(r"X\s*=\s*(\d+)\s*,\s*Y\s*=\s*(\d+)", re.I)
+
+MISSION_NEEDS_WORLD = {
+    R.VIEW, R.COLONIZE, R.BOMBARD, R.INVADE, R.BLITZ,
+    R.SCOUT_SYSTEM, R.GUARD_WORLD, R.SALVAGE,
+}
+MISSION_NEEDS_TARGET = {
+    R.MOVE, R.PATROL, R.GUARD_SB, R.GUARD_WORLD, R.BOMBARD, R.INVADE,
+    R.BLITZ, R.VIEW, R.SCOUT_SECTOR, R.SCOUT_SYSTEM, R.COLONIZE,
+    R.JOIN, R.RENDEZVOUS,
+}
+
+
+class EngineError(Exception):
+    """A player-facing rules or request error."""
+
+    def __init__(self, message: str, status: int = 400):
+        super().__init__(message)
+        self.status = status
+
+
+def _clean_name(value: Any, field: str = "name") -> str:
+    if value is None:
+        raise EngineError(f"Please enter a {field}.")
+    name = str(value).strip()
+    if not name:
+        raise EngineError(f"Please enter a {field}.")
+    if len(name) > NAME_LIMIT:
+        name = name[:NAME_LIMIT]
+    return name
+
+
+def parse_unit(value: Any) -> int:
+    if value is None:
+        raise EngineError("Which unit?")
+    key = str(value).strip().lower()
+    if key not in UNIT_BY_ALIAS:
+        raise EngineError(f"Unknown unit '{value}'.")
+    return UNIT_BY_ALIAS[key]
+
+
+def parse_mission(value: Any) -> int:
+    if value is None:
+        raise EngineError("Which mission?")
+    if isinstance(value, int) or (isinstance(value, str) and value.strip().lstrip("-").isdigit()):
+        m = int(value)
+        if m in R.MISSION_NAMES:
+            return m
+        raise EngineError(f"Unknown mission {value}.")
+    key = str(value).strip().lower().replace("-", " ").replace("_", " ")
+    aliases = {
+        "none": R.NONE, "hold": R.NONE, "hold position": R.NONE, "cancel": R.NONE,
+        "move": R.MOVE, "move fleet": R.MOVE, "move only": R.MOVE,
+        "seek home": R.SEEK_HOME, "home": R.SEEK_HOME,
+        "patrol": R.PATROL, "patrol a sector": R.PATROL,
+        "guard starbase": R.GUARD_SB, "guard a starbase": R.GUARD_SB,
+        "guard": R.GUARD_WORLD, "guard world": R.GUARD_WORLD,
+        "guard/blockade": R.GUARD_WORLD, "blockade": R.GUARD_WORLD,
+        "bombard": R.BOMBARD, "bombard a world": R.BOMBARD,
+        "invade": R.INVADE, "invade a world": R.INVADE,
+        "blitz": R.BLITZ, "blitz a world": R.BLITZ,
+        "view": R.VIEW, "view a world": R.VIEW,
+        "scout sector": R.SCOUT_SECTOR, "scout a sector": R.SCOUT_SECTOR,
+        "scout": R.SCOUT_SYSTEM, "explore": R.SCOUT_SYSTEM,
+        "scout system": R.SCOUT_SYSTEM, "scout a solar system": R.SCOUT_SYSTEM,
+        "colonize": R.COLONIZE, "colonise": R.COLONIZE, "colonize a world": R.COLONIZE,
+        "join": R.JOIN, "join another fleet": R.JOIN,
+        "rendezvous": R.RENDEZVOUS, "rendezvous at sector": R.RENDEZVOUS,
+        "salvage": R.SALVAGE, "salvage fleet": R.SALVAGE,
+    }
+    if key in aliases:
+        return aliases[key]
+    for mid, name in R.MISSION_NAMES.items():
+        if name.lower() == key:
+            return mid
+    raise EngineError(f"Unknown mission '{value}'.")
+
+
+def unit_key(u: int) -> str:
+    return {
+        DD: "destroyer", CA: "cruiser", BB: "battleship", SC: "scout",
+        TT: "transport", ET: "etac", SB: "starbase", ARMY: "army", GB: "battery",
+    }[u]
+
+
+def _ships_dict(dd=0, ca=0, bb=0, sc=0, tt=0, et=0) -> dict:
+    return {DD: int(dd), CA: int(ca), BB: int(bb), SC: int(sc), TT: int(tt), ET: int(et)}
+
+
+@dataclass
+class GameSession:
+    """One local solo game, persisted as a real EC1 game directory."""
+
+    data_root: Path
+    game_path: Path
+    emp: int = PLAYER_EMPIRE
+    meta: dict = field(default_factory=dict)
+    _g: Any = field(default=None, repr=False)
+
+    # ------------------------------------------------------------------ io
+    @property
+    def g(self):
+        if self._g is None:
+            self.reload()
+        return self._g
+
+    def reload(self):
+        self._g = state.Game.load(str(self.game_path))
+        return self._g
+
+    def save(self):
+        self.g.save()
+        self._write_meta()
+
+    def _write_meta(self):
+        payload = dict(self.meta)
+        payload.update({
+            "empire_id": self.emp,
+            "year": self.g.year,
+            "players": self.g.nplayers,
+            "size": self.g.size,
+        })
+        paths.session_path(self.data_root).write_text(
+            json.dumps(payload, indent=2) + "\n", encoding="utf-8"
+        )
+
+    @classmethod
+    def exists(cls, data_root: str | Path | None = None) -> bool:
+        root = paths.data_dir(data_root)
+        game = paths.solo_path(root)
+        return (game / "CONQUEST.DAT").is_file() and paths.session_path(root).is_file()
+
+    @classmethod
+    def load_existing(cls, data_root: str | Path | None = None) -> "GameSession":
+        root = paths.data_dir(data_root)
+        if not cls.exists(root):
+            raise EngineError("No saved game to continue.", 404)
+        meta = json.loads(paths.session_path(root).read_text(encoding="utf-8"))
+        sess = cls(data_root=root, game_path=paths.solo_path(root),
+                   emp=int(meta.get("empire_id", PLAYER_EMPIRE)), meta=meta)
+        sess.reload()
+        return sess
+
+    @classmethod
+    def new_game(
+        cls,
+        empire_name: str,
+        players: int = 4,
+        seed: int | None = None,
+        homeworld_name: str = "Homeworld",
+        difficulty: str = "classic",
+        data_root: str | Path | None = None,
+        handle: str = "PLAYER",
+    ) -> "GameSession":
+        if players not in GRID:
+            raise EngineError(
+                "Galaxy size follows the EC1 rules: 4 empires (18×18), "
+                "9 (27×27), 16 (36×36) or 25 (45×45)."
+            )
+        difficulty = (difficulty or "classic").strip().lower()
+        if difficulty not in DIFFICULTIES:
+            raise EngineError("Difficulty must be classic, easy, normal or hard.")
+        empire_name = _clean_name(empire_name, "empire name")
+        homeworld_name = _clean_name(homeworld_name or "Homeworld", "homeworld name")
+        if seed is not None:
+            try:
+                seed = int(seed)
+            except (TypeError, ValueError) as exc:
+                raise EngineError("Seed must be a whole number.") from exc
+
+        root = paths.data_dir(data_root)
+        game_path = paths.solo_path(root)
+        if game_path.exists():
+            shutil.rmtree(game_path)
+        game_path.mkdir(parents=True, exist_ok=True)
+
+        g = state.new_game(str(game_path), players=players, seed=seed)
+
+        # Claim empire #1 for the human player, the way first-time join does.
+        pl = g.player(PLAYER_EMPIRE)
+        pl.active = 1
+        pl.handle = str(handle).upper()[:25]
+        pl.name = empire_name
+        pl.last_year = g.year
+        pl.tax = 50
+
+        hp = g.planets[pl.home - 1]
+        hp.name = homeworld_name
+        it = g.intel_for(PLAYER_EMPIRE, pl.home)
+        fill_intel(g, it, hp, full=True, year=g.year)
+        it.name = homeworld_name
+
+        # Remaining empires become computer-run Rogues (same as ECMAINT /C).
+        dropin.computerize(g)
+        for e, rogue in enumerate(g.players, 1):
+            if e != PLAYER_EMPIRE and rogue.active == dropin.ROGUE:
+                rogue.name = f"Rogues #{e}"
+
+        g.save()
+        ec_config.save(str(game_path), difficulty=difficulty, mode="classic")
+
+        meta = {
+            "empire_name": empire_name,
+            "homeworld_name": homeworld_name,
+            "seed": seed,
+            "difficulty": difficulty,
+            "handle": handle,
+        }
+        sess = cls(data_root=root, game_path=game_path, emp=PLAYER_EMPIRE, meta=meta, _g=g)
+        sess._write_meta()
+        return sess
+
+    # ------------------------------------------------------------------ queries
+    def me(self):
+        return self.g.player(self.emp)
+
+    def has_base(self, p) -> bool:
+        return p.stardock(SB) > 0 or self.g.base_at(p.x, p.y, self.emp) is not None
+
+    def spend_info(self, p) -> tuple[float, int]:
+        cap = R.spend_cap(p.production, p.stored, self.has_base(p))
+        spent = sum(UNIT_COST[u] * p.queued(u) for u in BUILD_UNITS)
+        return cap, spent
+
+    def planet_at(self, x: int, y: int):
+        self._in_galaxy(x, y)
+        p = self.g.planet_at(int(x), int(y))
+        if p is None:
+            raise EngineError(f"There is no solar system at ({int(x)},{int(y)}).")
+        if p.owner != self.emp:
+            raise EngineError("That world is not yours.")
+        return p
+
+    def fleet(self, number: int):
+        f = self.g.fleet_by_number(self.emp, int(number))
+        if f is None:
+            raise EngineError(f"You have no fleet #{int(number)}.")
+        return f
+
+    def _in_galaxy(self, x: int, y: int):
+        try:
+            x, y = int(x), int(y)
+        except (TypeError, ValueError) as exc:
+            raise EngineError("Coordinates must be whole numbers.") from exc
+        if not (1 <= x <= self.g.size and 1 <= y <= self.g.size):
+            raise EngineError(
+                f"Sector {x},{y} is off the map. The galaxy runs 1 to {self.g.size}."
+            )
+        return x, y
+
+    def order_text(self, m: int, x: int, y: int, host: int = 0, into: int | None = None) -> str:
+        system = self.g.planet_at(x, y) is not None
+        if m == R.MOVE and into is not None:
+            system = system and bool(into)
+        place = f"{'System' if system else 'Sector'} ({x},{y})"
+        verb = {
+            R.VIEW: "View world", R.COLONIZE: "Colonize world",
+            R.BOMBARD: "Bombard world", R.INVADE: "Invade world",
+            R.BLITZ: "Blitz world", R.GUARD_WORLD: "Guard/blockade world",
+            R.SCOUT_SYSTEM: "Scout", R.SALVAGE: "Salvage fleet",
+            R.GUARD_SB: "Guard starbase",
+        }.get(m)
+        if m == R.JOIN:
+            return f"Join {state.ordinal(host)} Fleet now in {place}"
+        if m == R.SALVAGE:
+            return f"SALVAGE Fleet at {place}"
+        if verb:
+            return f"{verb} in {place}"
+        if m == R.MOVE:
+            return f"Move to {place}"
+        if m == R.SEEK_HOME:
+            return "Seek home"
+        if m == R.PATROL:
+            return f"Patrol {place}"
+        if m == R.SCOUT_SECTOR:
+            return f"Scout {place}"
+        if m == R.RENDEZVOUS:
+            return f"Rendezvous at {place}"
+        return "None (hold position)"
+
+    def eta(self, f, mission: int, tx: int, ty: int, into: int | None = None,
+            speed: int | None = None) -> int | None:
+        flag34 = f.flag34
+        if mission == R.MOVE:
+            flag34 = 1 if into else 0
+        elif mission in MISSION_NEEDS_WORLD:
+            flag34 = 1
+        return travel_years(self.g, f, mission, tx, ty, flag34, speed=speed)
+
+    # ------------------------------------------------------------------ commands
+    def set_tax(self, tax: int) -> int:
+        try:
+            tax = int(tax)
+        except (TypeError, ValueError) as exc:
+            raise EngineError("Tax rate must be a whole number from 0 to 100.") from exc
+        if not TAX_MIN <= tax <= TAX_MAX:
+            raise EngineError("Tax rate must be a whole number from 0 to 100.")
+        self.me().tax = tax
+        self.save()
+        return tax
+
+    def set_build(self, x: int, y: int, unit, quantity: int) -> dict:
+        p = self.planet_at(x, y)
+        u = parse_unit(unit)
+        try:
+            quantity = int(quantity)
+        except (TypeError, ValueError) as exc:
+            raise EngineError("Quantity must be a whole number.") from exc
+        if quantity < 0:
+            raise EngineError("Quantity cannot be negative.")
+        if u == 8 or u not in BUILD_UNITS:
+            raise EngineError("There is no unit 8.")
+
+        cap, spent = self.spend_info(p)
+        spent_without = spent - UNIT_COST[u] * p.queued(u)
+        left = int(cap - spent_without)
+        most = left // UNIT_COST[u]
+        if u == GB:
+            most = min(most, max(0, 100 - p.batteries))
+        if u == ARMY:
+            most = min(most, max(0, 1000 - p.armies))
+        if quantity > most:
+            raise EngineError(
+                f"You can order at most {most} {UNIT_PLURALS[u]} with the points left on this world."
+            )
+        p.set_queued(u, quantity)
+        self.save()
+        cap, spent = self.spend_info(p)
+        return {
+            "unit": unit_key(u),
+            "unit_id": u,
+            "quantity": p.queued(u),
+            "cost": UNIT_COST[u],
+            "spent": int(spent),
+            "cap": int(cap),
+            "left": int(cap - spent),
+        }
+
+    def commission_fleet(self, x: int, y: int, ships: dict, roe: int | None = None) -> dict:
+        p = self.planet_at(x, y)
+        if self.g.live_fleet_count(self.emp) >= MAX_FLEETS:
+            raise EngineError("You already have the maximum number of fleets and bases.")
+        take = {}
+        if not isinstance(ships, dict):
+            raise EngineError("ships must be an object of unit counts.")
+        for key, n in ships.items():
+            u = parse_unit(key)
+            if u not in SHIP_UNITS:
+                raise EngineError(f"{UNIT_NAMES.get(u, key)} cannot be commissioned into a fleet.")
+            try:
+                n = int(n)
+            except (TypeError, ValueError) as exc:
+                raise EngineError("Ship counts must be whole numbers.") from exc
+            if n < 0:
+                raise EngineError("Ship counts cannot be negative.")
+            if n == 0:
+                continue
+            if n > p.stardock(u):
+                raise EngineError(
+                    f"Only {p.stardock(u)} {UNIT_PLURALS[u]} are in this stardock."
+                )
+            take[u] = take.get(u, 0) + n
+        if not take:
+            raise EngineError("Choose at least one ship from the stardock.")
+
+        f = self.g.new_fleet(self.emp, p.x, p.y)
+        for u, n in take.items():
+            if u == TT:
+                f.tt = f.tt + n
+            else:
+                attr = SHIP_ATTR.get(u)
+                if not attr:
+                    raise EngineError(f"Cannot commission {UNIT_NAMES[u]} into a fleet.")
+                setattr(f, attr, getattr(f, attr) + n)
+            p.set_stardock(u, p.stardock(u) - n)
+        f.max_speed = f.slowest()
+        f.speed = 0
+        f.flag34 = 0
+        f.mission = R.NONE
+        if roe is None:
+            f.roe = 6 if f.combat() else 0
+        else:
+            f.roe = self._valid_roe(roe, require_combat=f.combat())
+        if not f.combat():
+            f.roe = 0
+        self.save()
+        return self._fleet_view(f)
+
+    def commission_starbases(self, x: int, y: int, count: int = 1) -> dict:
+        p = self.planet_at(x, y)
+        try:
+            count = int(count)
+        except (TypeError, ValueError) as exc:
+            raise EngineError("Count must be a whole number.") from exc
+        have = p.stardock(SB)
+        if have <= 0:
+            raise EngineError("There are no starbases in this stardock.")
+        if count < 1:
+            raise EngineError("Commission at least one starbase.")
+        if count > have:
+            raise EngineError(f"Only {have} starbases are in this stardock.")
+        numbers = []
+        for _ in range(count):
+            if self.g.live_fleet_count(self.emp) >= MAX_FLEETS:
+                raise EngineError("You already have the maximum number of fleets and bases.")
+            b = self.g.new_base(self.emp, p)
+            p.set_stardock(SB, p.stardock(SB) - 1)
+            numbers.append(b.number)
+        self.save()
+        return {"commissioned": numbers, "remaining": p.stardock(SB)}
+
+    def set_roe(self, fleet_number: int, roe: int) -> dict:
+        f = self.fleet(fleet_number)
+        f.roe = self._valid_roe(roe, require_combat=f.combat())
+        if not f.combat():
+            f.roe = 0
+        self.save()
+        return self._fleet_view(f)
+
+    def _valid_roe(self, roe, require_combat: bool = True) -> int:
+        try:
+            roe = int(roe)
+        except (TypeError, ValueError) as exc:
+            raise EngineError("ROE must be a whole number from 0 to 10.") from exc
+        if not 0 <= roe <= 10:
+            raise EngineError("ROE must be a whole number from 0 to 10.")
+        if not require_combat and roe != 0:
+            # Non-combat fleets are forced to 0, matching EC1.
+            return 0
+        return roe
+
+    def set_order(
+        self,
+        fleet_number: int,
+        mission,
+        x: int | None = None,
+        y: int | None = None,
+        into_system: bool | None = None,
+        join_fleet: int | None = None,
+        speed: int | None = None,
+    ) -> dict:
+        f = self.fleet(fleet_number)
+        m = parse_mission(mission)
+        allowed = [mid for mid in range(16) if R.mission_allowed(mid, f.ships(), f.tt_loaded)]
+        if not self.g.bases_of(self.emp):
+            allowed = [mid for mid in allowed if mid != R.GUARD_SB]
+        if m not in allowed:
+            raise EngineError(
+                f"The {state.ordinal(f.number)} Fleet cannot take that mission "
+                f"with its current ships."
+            )
+
+        tx, ty = f.x, f.y
+        join_to = 0
+        into = None
+
+        if m == R.NONE:
+            f.mission, f.speed, f.tx, f.ty = R.NONE, 0, f.x, f.y
+            self.save()
+            return self._fleet_view(f)
+
+        if m == R.SEEK_HOME:
+            hp = self.g.planets[self.me().home - 1]
+            tx, ty = hp.x, hp.y
+        elif m == R.SALVAGE:
+            own = self.g.owned(self.emp)
+            if not own:
+                raise EngineError("You have no world to salvage at.")
+            near = min(own, key=lambda p: R.distance(f.x, f.y, p.x, p.y))
+            tx, ty = near.x, near.y
+            into = 1
+        elif m == R.JOIN:
+            if join_fleet is None:
+                raise EngineError("Choose a host fleet to join.")
+            host = self.g.fleet_by_number(self.emp, int(join_fleet))
+            if host is None or host is f:
+                raise EngineError("Choose a different host fleet to join.")
+            join_to = host.number
+            tx, ty = host.x, host.y
+        elif m in MISSION_NEEDS_TARGET or x is not None:
+            if x is None or y is None:
+                raise EngineError("Choose a destination sector on the map.")
+            tx, ty = self._in_galaxy(x, y)
+            if m in MISSION_NEEDS_WORLD and self.g.planet_at(tx, ty) is None:
+                raise EngineError(f"There is no solar system at ({tx},{ty}).")
+            if m == R.MOVE:
+                into = 1 if into_system and self.g.planet_at(tx, ty) is not None else 0
+            elif m in MISSION_NEEDS_WORLD:
+                into = 1
+
+        if m != R.MOVE and m in MISSION_NEEDS_WORLD:
+            into = 1
+
+        max_speed = f.max_speed
+        if m == R.NONE:
+            use_speed = 0
+        else:
+            if speed is None:
+                use_speed = max_speed
+            else:
+                try:
+                    use_speed = int(speed)
+                except (TypeError, ValueError) as exc:
+                    raise EngineError("Speed must be a whole number.") from exc
+            if use_speed < 1 or use_speed > max_speed:
+                raise EngineError(f"Speed must be between 1 and {max_speed}.")
+
+        f.mission, f.tx, f.ty, f.speed = m, tx, ty, use_speed
+        if not f.combat():
+            f.roe = 0
+        if m == R.JOIN:
+            f.raw[35] = join_to
+        if m == R.MOVE:
+            f.flag34 = 1 if into else 0
+        elif m in MISSION_NEEDS_WORLD:
+            f.flag34 = 1
+        self.me().last_year = self.g.year
+        self.save()
+        return self._fleet_view(f)
+
+    def cancel_order(self, fleet_number: int) -> dict:
+        return self.set_order(fleet_number, R.NONE)
+
+    def name_world(self, x: int, y: int, name: str) -> dict:
+        p = self.planet_at(x, y)
+        name = _clean_name(name, "world name")
+        p.name = name
+        it = self.g.intel_for(self.emp, self.g.planet_no(p))
+        it.name = name
+        self.save()
+        return {"x": p.x, "y": p.y, "name": p.name}
+
+    def end_turn(self, seed: int | None = None) -> dict:
+        year_before = self.g.year
+        self.me().last_year = year_before
+        self.save()
+        # The real EC1 turn program: economy, movement, combat, AI Rogues.
+        try:
+            maint.run(
+                str(self.game_path),
+                years=1,
+                seed=seed,
+                backup=True,
+                write_rankings=True,
+                log=False,
+                wait=0.0,
+            )
+        except Exception as exc:  # noqa: BLE001 — surface engine lock/errors cleanly
+            name = type(exc).__name__
+            if name == "Busy":
+                raise EngineError("The game is busy (turn already running).", 409) from exc
+            raise
+        self.reload()
+        reports = self._reports_for_year(self.g.year) or self.reports()
+        # If the year advanced, reports stamped with the new year are this turn's.
+        # Maint writes reports during the year that just processed, typically
+        # stamped with the year just completed or the new one depending on when
+        # conquest.year is incremented. Include both to be safe, then unique.
+        reports = self._reports_since(year_before)
+        return {
+            "year": self.g.year,
+            "year_before": year_before,
+            "reports": reports,
+            "unnamed_worlds": self.unnamed_worlds(),
+        }
+
+    def unnamed_worlds(self) -> list[dict]:
+        out = []
+        for p in self.g.owned(self.emp):
+            if p.name == "Not Named Yet":
+                out.append({
+                    "x": p.x,
+                    "y": p.y,
+                    "production": round(p.production, 3),
+                    "potential": p.potential,
+                })
+        return out
+
+    def reports(self) -> list[dict]:
+        out = []
+        for group in self.g.reports(self.emp):
+            item = self._report_item(group)
+            if item:
+                out.append(item)
+        return out
+
+    def _reports_for_year(self, year: int) -> list[dict]:
+        return [r for r in self.reports() if r.get("year") == year]
+
+    def _reports_since(self, year_before: int) -> list[dict]:
+        # A turn produces reports stamped with the year that was just played
+        # and/or the year just entered. Prefer the newest year present.
+        all_r = self.reports()
+        if not all_r:
+            return []
+        newest = max(r.get("year") or 0 for r in all_r)
+        if newest >= year_before:
+            return [r for r in all_r if (r.get("year") or 0) >= year_before]
+        return all_r[-12:]
+
+    def _report_item(self, group) -> dict | None:
+        if not group:
+            return None
+        lines = [r.text for r in group if r.text and r.text != "<end of transmission>"]
+        # Drop a leading "From ..." header-only line is still useful; keep it.
+        if not lines:
+            return None
+        text = "\n".join(lines)
+        kind = int(group[0].kind)
+        year = int(group[0].year)
+        sectors = []
+        for pat in (SECTOR_RE, XY_RE):
+            for m in pat.finditer(text):
+                xy = (int(m.group(1)), int(m.group(2)))
+                if xy not in sectors:
+                    sectors.append(xy)
+        title = lines[0][:72]
+        kind_name = {
+            4: "fleet", 5: "colony", 6: "view", 8: "combat",
+            9: "scout", 10: "planet", 11: "empire",
+        }.get(kind, "report")
+        lower = text.lower()
+        if "coloniz" in lower:
+            kind_name = "colony"
+        elif "battle" in lower or "combat" in lower or "destroyed" in lower:
+            kind_name = "combat"
+        elif "scout" in lower:
+            kind_name = "scout"
+        elif "built" in lower or "completed" in lower or "construct" in lower:
+            kind_name = "build"
+        elif "arrived" in lower or "arrival" in lower or "movement" in lower:
+            kind_name = "fleet"
+        return {
+            "kind": kind,
+            "kind_name": kind_name,
+            "year": year,
+            "title": title,
+            "lines": lines,
+            "sectors": [{"x": x, "y": y} for x, y in sectors],
+        }
+
+    def _fleet_view(self, f) -> dict:
+        ships = f.ships()
+        into = int(f.flag34) if f.mission == R.MOVE else (1 if f.mission in MISSION_NEEDS_WORLD else 0)
+        host = f.raw[35] if f.mission == R.JOIN else 0
+        eta = None
+        if f.mission and f.speed:
+            eta = self.eta(f, f.mission, f.tx, f.ty, into, speed=f.speed)
+        return {
+            "number": f.number,
+            "x": f.x,
+            "y": f.y,
+            "fx": f.fx,
+            "fy": f.fy,
+            "tick": f.tick,
+            "tx": f.tx,
+            "ty": f.ty,
+            "mission": f.mission,
+            "mission_name": R.MISSION_NAMES.get(f.mission, "Unknown"),
+            "order_text": self.order_text(f.mission, f.tx, f.ty, host, into if f.mission == R.MOVE else None),
+            "roe": f.roe,
+            "roe_label": ROE_LABELS.get(f.roe, ""),
+            "speed": f.speed,
+            "max_speed": f.max_speed,
+            "ships": {unit_key(u): int(n) for u, n in ships.items()},
+            "ship_ids": {str(u): int(n) for u, n in ships.items()},
+            "tt_loaded": f.tt_loaded,
+            "tt_empty": f.tt,
+            "combat": bool(f.combat()),
+            "total_ships": f.total_ships(),
+            "eta": eta,
+            "into_system": bool(into),
+            "join_fleet": host,
+            "allowed_missions": [
+                mid for mid in range(16)
+                if R.mission_allowed(mid, ships, f.tt_loaded)
+                and not (mid == R.GUARD_SB and not self.g.bases_of(self.emp))
+            ],
+        }
+
+    def view(self) -> dict:
+        g = self.g
+        pl = self.me()
+        planets = []
+        for pno, p in enumerate(g.planets, 1):
+            it = g.intel_for(self.emp, pno)
+            known = it.owner != 0xFF
+            entry = {
+                "x": p.x,
+                "y": p.y,
+                "id": pno,
+                "explored": known,
+                "visible": True,
+            }
+            if not known:
+                entry.update({
+                    "name": "Unexplored System",
+                    "owner": None,
+                    "owner_name": None,
+                    "potential": None,
+                    "production": None,
+                    "yours": False,
+                })
+            else:
+                owner = 0 if it.owner == 0 else int(it.owner)
+                entry.update({
+                    "name": it.name if it.name and it.name not in ("UNKNOWN",) else (
+                        p.name if p.owner == self.emp else ("Unowned" if owner == 0 else "Unknown")
+                    ),
+                    "owner": owner or 0,
+                    "owner_name": (
+                        g.player(owner).name if owner and 1 <= owner <= len(g.players) else
+                        ("Unowned" if owner == 0 else "Unknown")
+                    ),
+                    "potential": None if it.potential == 0xFF else int(it.potential),
+                    "production": None if it.raw[32] != 0xFF and it.production == 0 and p.owner != self.emp else (
+                        int(round(p.production)) if p.owner == self.emp else (it.production if it.raw[32] == 0xFF or p.owner == self.emp else it.production)
+                    ),
+                    "yours": p.owner == self.emp,
+                })
+            if p.owner == self.emp:
+                cap, spent = self.spend_info(p)
+                entry.update({
+                    "name": p.name,
+                    "production": round(p.production, 3),
+                    "stored": round(p.stored, 3),
+                    "potential": p.potential,
+                    "armies": p.armies,
+                    "batteries": p.batteries,
+                    "tax": pl.tax,
+                    "has_base": bool(g.base_at(p.x, p.y, self.emp)),
+                    "is_home": pno == pl.home,
+                    "is_capital": pno == pl.capital,
+                    "spend_cap": int(cap),
+                    "spent": int(spent),
+                    "left": int(cap - spent),
+                    "queue": {unit_key(u): p.queued(u) for u in BUILD_UNITS},
+                    "stardock": {unit_key(u): p.stardock(u) for u in (DD, CA, BB, SC, TT, ET, SB)},
+                })
+            planets.append(entry)
+
+        fleets = [self._fleet_view(f) for f in g.fleets_of(self.emp)]
+        bases = []
+        for b in g.bases_of(self.emp):
+            bases.append({
+                "number": b.number,
+                "x": b.x,
+                "y": b.y,
+                "tx": b.tx,
+                "ty": b.ty,
+                "moving": bool(b.moving),
+                "in_orbit": bool(b.in_orbit),
+            })
+
+        empires = []
+        for e, other in enumerate(g.players, 1):
+            empires.append({
+                "id": e,
+                "name": other.name,
+                "yours": e == self.emp,
+                "rogue": other.active == dropin.ROGUE,
+                "active": bool(other.active),
+                "planets": other.planets,
+                "production": other.total_prod,
+                "status": (
+                    "you" if e == self.emp else
+                    ("rogue" if other.active == dropin.ROGUE else
+                     ("alive" if other.active else "idle"))
+                ),
+            })
+
+        return {
+            "product": "Esterian Conquest 2",
+            "phase": 1,
+            "year": g.year,
+            "size": g.size,
+            "players": g.nplayers,
+            "empire": {
+                "id": self.emp,
+                "name": pl.name,
+                "tax": pl.tax,
+                "home": pl.home,
+                "capital": pl.capital,
+                "planets": len(g.owned(self.emp)),
+                "fleets": len(fleets),
+                "bases": len(bases),
+                "production": sum(p.production for p in g.owned(self.emp)),
+                "difficulty": self.meta.get("difficulty") or ec_config.difficulty(str(self.game_path)),
+                "seed": self.meta.get("seed"),
+            },
+            "empires": empires,
+            "planets": planets,
+            "fleets": fleets,
+            "bases": bases,
+            "reports": self.reports(),
+            "unnamed_worlds": self.unnamed_worlds(),
+            "catalog": catalog(),
+        }
+
+
+def catalog() -> dict:
+    missions = [
+        {
+            "id": mid,
+            "name": name,
+            "key": name.split(" (")[0].split(" a ")[0].lower().replace(" ", "_"),
+            "needs_target": mid in MISSION_NEEDS_TARGET,
+            "needs_world": mid in MISSION_NEEDS_WORLD,
+        }
+        for mid, name in R.MISSION_NAMES.items()
+    ]
+    units = []
+    for u in BUILD_UNITS:
+        units.append({
+            "id": u,
+            "key": unit_key(u),
+            "name": UNIT_NAMES[u],
+            "plural": UNIT_PLURALS[u],
+            "cost": UNIT_COST[u],
+            "speed": SHIP_SPEED.get(u),
+            "is_ship": u in SHIP_UNITS,
+        })
+    sizes = [
+        {"players": n, "size": GRID[n], "label": f"{n} empires · {GRID[n]}×{GRID[n]} galaxy"}
+        for n in sorted(GRID)
+    ]
+    return {
+        "units": units,
+        "missions": missions,
+        "roe": [{"value": i, "label": ROE_LABELS[i]} for i in range(11)],
+        "roe_help": list(ROE_SCALE),
+        "galaxy_sizes": sizes,
+        "difficulties": list(DIFFICULTIES),
+        "roe_note": (
+            "A fleet in a system you own always defends, regardless of its ROE. "
+            "Mixed warship fleets get +10% strength per extra type."
+        ),
+    }
+
+
+def status_payload(data_root: str | Path | None = None) -> dict:
+    root = paths.data_dir(data_root)
+    if not GameSession.exists(root):
+        return {"exists": False, "catalog": catalog()}
+    meta = {}
+    sp = paths.session_path(root)
+    if sp.is_file():
+        meta = json.loads(sp.read_text(encoding="utf-8"))
+    return {
+        "exists": True,
+        "year": meta.get("year"),
+        "empire_name": meta.get("empire_name"),
+        "empire_id": meta.get("empire_id", PLAYER_EMPIRE),
+        "players": meta.get("players"),
+        "size": meta.get("size"),
+        "seed": meta.get("seed"),
+        "difficulty": meta.get("difficulty"),
+        "catalog": catalog(),
+    }

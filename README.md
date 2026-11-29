@@ -1,0 +1,77 @@
+# Esterian Conquest 2 (EC2) — Phase 1
+
+A modern, web-playable command deck for **Esterian Conquest**, running the
+**real EC 2.2 rules and turn-resolution engine** (`estcon`). Phase 1 is a
+solo instant-turn vertical slice versus computer Rogues: an interactive
+star map, planet and fleet command panels, click-to-order fleets, and a
+turn-report drawer.
+
+This is a local build. It is not on GitHub yet and is not deployed to
+olenska. The intended public path is `https://esterian-conquest.org/ec2/`.
+The app works at both `/` (local) and `/ec2/` (production base path)
+through relative URLs.
+
+## Requirements
+
+- Python 3.11+ (3.12 / 3.13 fine)
+- The EC1 / EC 2.2 engine on `PYTHONPATH` or at `EC2_ESTCON_PATH`
+  (directory that contains the `estcon` package — for example
+  `/workspace/esterian-conquest/estcon`)
+- No other Python dependencies; the frontend is zero-build ES modules
+
+## Run locally
+
+```bash
+# from this repo
+export EC2_ESTCON_PATH=/workspace/esterian-conquest/estcon   # if it is not already importable
+python3 -m ec2 --host 127.0.0.1 --port 8080
+```
+
+Then open http://127.0.0.1:8080/ or http://127.0.0.1:8080/ec2/
+
+Environment variables:
+
+| Variable | Meaning |
+|---|---|
+| `EC2_DATA_DIR` | Where the solo game is saved (default: `./.data/`, gitignored) |
+| `EC2_ESTCON_PATH` | Path to the EC1 `estcon` package root |
+| `EC2_HOST` / `EC2_PORT` | Bind address (default `127.0.0.1:8080`) |
+
+## Tests
+
+```bash
+python3 -m unittest discover -s tests -v
+```
+
+## Phase 1 features
+
+- New Game / Continue (empire name, 4/9/16/25 empires, optional seed, difficulty)
+- Zoom/pan canvas star map with starfield and nebula, sector coordinates,
+  fog / Unknown Space, owned / scouted / alien worlds, fleet badges,
+  animated route lines with ETA, Center Homeworld and +/- controls
+- Planet panel: production, stores, tax slider, build queue, commission
+  fleet with 0–10 ROE picker (real scale text)
+- Fleet panel: roster, ROE slider, click-on-map orders matching EC1
+  missions, cancel/change before ending the turn
+- End Turn runs `estcon.maint` + AI Rogues and fills the Turn Report
+  drawer (Jump to Sector, world-naming prompt for new colonies)
+- Art slots in `public/assets/` — see `ASSETS-FOR-ANDY.md`. Missing
+  sprites fall back to crisp vector art automatically.
+
+## Security (from day one)
+
+- Explicit static-file allowlist; directory listing is disabled
+- JSON request bodies capped at 64 KiB
+- Path traversal rejected; no secrets in the codebase
+- Game data stays in `EC2_DATA_DIR`
+
+## Layout
+
+```
+ec2/          Python package (engine adapter + HTTP/JSON server)
+public/       Frontend (HTML/CSS/ES modules) and asset slots
+tests/        Unit, API, security, and local smoke tests
+```
+
+The game math is not reimplemented here. `ec2/engine.py` talks to
+`estcon.state`, `estcon.rules`, `estcon.maint`, and `estcon.ai`.

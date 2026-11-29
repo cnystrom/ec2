@@ -1,0 +1,88 @@
+from __future__ import annotations
+
+import json
+import threading
+import urllib.error
+import urllib.request
+
+from ec2.httpd import serve
+from tests.helpers import DataTest
+
+
+class SmokeTest(DataTest):
+    """Stand a server on a free loopback port, exercise `/`, `/ec2/`, API and assets, stop it."""
+
+    def test_live_loopback_round_trip(self):
+        httpd = serve("127.0.0.1", 0, data_dir=self.data)
+        port = httpd.server_address[1]
+        thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+        thread.start()
+        base = f"http://127.0.0.1:{port}"
+        try:
+            def pull(path):
+                with urllib.request.urlopen(base + path, timeout=15) as res:
+                    return res.status, res.headers.get("Content-Type", ""), res.read()
+
+            status, ctype, body = pull("/")
+            self.assertEqual(status, 200)
+            self.assertIn("text/html", ctype)
+            self.assertIn(b'href="./css/app.css"', body)
+            self.assertIn(b'src="./js/main.js"', body)
+
+            status, ctype, body = pull("/ec2/")
+            self.assertEqual(status, 200)
+            self.assertIn(b"Esterian Conquest 2", body)
+
+            status, ctype, body = pull("/css/app.css")
+            self.assertEqual(status, 200)
+            self.assertIn("text/css", ctype)
+
+            status, ctype, body = pull("/ec2/js/assets.js")
+            self.assertEqual(status, 200)
+            self.assertIn(b"AssetLibrary", body)
+
+            status, ctype, body = pull("/favicon.svg")
+            self.assertEqual(status, 200)
+            self.assertIn("image/svg", ctype)
+
+            status, ctype, body = pull("/api/health")
+            self.assertEqual(status, 200)
+            self.assertTrue(json.loads(body)["ok"])
+
+            status, ctype, body = pull("/ec2/api/status")
+            self.assertEqual(status, 200)
+            self.assertFalse(json.loads(body)["exists"])
+
+            # Static allowlist does not invent missing sprites; missing file is 404, not a listing.
+            try:
+                pull("/assets/ships/scout.png")
+                self.fail("missing sprite should 404")
+            except urllib.error.HTTPError as exc:
+                self.assertEqual(exc.code, 404)
+
+            payload = json.dumps({
+                "empire_name": "Smoke",
+                "homeworld_name": "Hearth",
+                "players": 4,
+                "seed": 99,
+            }).encode()
+            req = urllib.request.Request(
+                base + "/ec2/api/game/new",
+                data=payload,
+                headers={"Content-Type": "application/json", "Content-Length": str(len(payload))},
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=20) as res:
+                created = json.loads(res.read().decode())
+                self.assertEqual(res.status, 201)
+            self.assertEqual(created["empire"]["name"], "Smoke")
+            self.assertEqual(created["year"], 3000)
+
+            with urllib.request.urlopen(base + "/api/game", timeout=10) as res:
+                state = json.loads(res.read().decode())
+            self.assertEqual(state["empire"]["name"], "Smoke")
+            self.assertTrue(state["fleets"])
+        finally:
+            httpd.shutdown()
+            httpd.server_close()
+            thread.join(timeout=5)
