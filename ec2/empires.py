@@ -159,6 +159,30 @@ def assign_ai_empire_names(players, used_names=None, seed: int | None = None, rn
     return names
 
 
+AI_STRATEGY_SWITCH_CHANCE = 0.02
+
+
+def assign_ai_strategies(game_path, players, seed: int | None = None, rng=None,
+                         year: int = 0) -> dict[int, str]:
+    """Deal each computer-run empire a hidden AI strategy and save it in the
+    game's EC2.CFG (``ai_strategies`` and ``ai_strategy_switch_chance``).
+
+    Seeded games use their own ``random.Random`` stream (separate from the
+    name shuffle) so the same seed always deals the same strategies. The
+    strategies live only in EC2.CFG; no API response or page reveals them.
+    """
+    from estcon import ai, config, dropin
+
+    if rng is None:
+        rng = random.Random(int(seed) * 7919 + 17) if seed is not None else random.Random()
+    seats = [e for e, pl in enumerate(players, 1) if getattr(pl, "active", 0) == dropin.ROGUE]
+    if not seats:
+        return {}
+    dealt = ai.assign_strategies(str(game_path), seats, rng=rng, year=year)
+    config.save(str(game_path), ai_strategy_switch_chance=AI_STRATEGY_SWITCH_CHANCE)
+    return dealt
+
+
 def emblem_key(emp: int, yours: bool = False, name: str | None = None) -> str:
     """Stable heraldry slot for an empire.
 

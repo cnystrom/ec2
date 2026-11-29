@@ -17,6 +17,7 @@ from .empires import (
     FACTION_EMBLEMS,
     NAMED_EMBLEMS,
     assign_ai_empire_names,
+    assign_ai_strategies,
     emblem_key,
     pick_ai_empire_names,
 )
@@ -285,6 +286,8 @@ class GameSession:
         # each named from the shared sci-fi empire pool.
         dropin.computerize(g)
         assign_ai_empire_names(g.players, used_names=[empire_name], seed=seed)
+        # Each computer empire gets a hidden strategy (EC2.CFG only).
+        assign_ai_strategies(game_path, g.players, seed=seed, year=g.year)
 
         g.save()
         ec_config.save(str(game_path), difficulty=difficulty, mode="classic")

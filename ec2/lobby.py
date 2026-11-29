@@ -11,7 +11,8 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from . import auth, paths
-from .engine import EngineError, GameSession, _clean_name, DIFFICULTIES, assign_ai_empire_names
+from .engine import (EngineError, GameSession, _clean_name, DIFFICULTIES, assign_ai_empire_names,
+                     assign_ai_strategies)
 
 from estcon.state import GRID
 from estcon import config as ec_config
@@ -431,6 +432,8 @@ def start_game(root, game_id: str, seat: int) -> dict:
     dropin.computerize(g)
     used = [rec["empire_name"] for rec in humans.values() if rec.get("empire_name")]
     assign_ai_empire_names(g.players, used_names=used, seed=seed)
+    # Each computer empire gets a hidden strategy (EC2.CFG only).
+    assign_ai_strategies(path, g.players, seed=seed, year=g.year)
     for e, rogue in enumerate(g.players, 1):
         if rogue.active == dropin.ROGUE:
             rec = _seat_record(lobby, e)
