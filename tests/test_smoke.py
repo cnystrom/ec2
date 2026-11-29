@@ -53,10 +53,20 @@ class SmokeTest(DataTest):
             self.assertEqual(status, 200)
             self.assertFalse(json.loads(body)["exists"])
 
-            # Static allowlist does not invent missing sprites; missing file is 404, not a listing.
+            # Wired Phase 1 art is on the allowlist (PNG ships + JPG backdrop).
+            status, ctype, body = pull("/assets/ships/scout.png")
+            self.assertEqual(status, 200)
+            self.assertIn("image/png", ctype)
+            self.assertGreater(len(body), 1000)
+            status, ctype, body = pull("/ec2/assets/fx/backdrop.jpg")
+            self.assertEqual(status, 200)
+            self.assertIn("image/jpeg", ctype)
+            self.assertGreater(len(body), 1000)
+
+            # Optional slots that are not shipped still 404 (no directory listing).
             try:
-                pull("/assets/ships/scout.png")
-                self.fail("missing sprite should 404")
+                pull("/assets/planets/jungle.png")
+                self.fail("optional jungle sprite should 404 until Andy adds it")
             except urllib.error.HTTPError as exc:
                 self.assertEqual(exc.code, 404)
 

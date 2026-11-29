@@ -1,4 +1,8 @@
 // Interactive zoom/pan star map. EC1 coordinates: X right, Y up, origin at (1,1).
+// Andy's ship sprites face north (up). Heading is clockwise from north: ctx.rotate(heading).
+
+import { SHIP_CLASS_SCALE, flagshipKind } from "./assets.js";
+
 
 export class StarMap {
   constructor(canvas, assets) {
@@ -237,14 +241,18 @@ export class StarMap {
 
   _hit(sx, sy) {
     if (!this.state) return null;
-    const rFleet = Math.max(10, this.scale * 0.22);
     for (const f of this.state.fleets) {
-      const p = this.worldToScreen(f.x + (f.fx || 0.5) - 0.5, f.y + (f.fy || 0.5) - 0.5);
-      // Offset badge slightly so it doesn't sit under the planet.
-      const bx = p.x + this.scale * 0.28;
-      const by = p.y - this.scale * 0.28;
-      if (Math.hypot(sx - bx, sy - by) <= rFleet) {
+      const p = this._fleetAnchor(f);
+      const rFleet = Math.max(12, this._fleetSize(f) * 0.55);
+      if (Math.hypot(sx - p.x, sy - p.y) <= rFleet) {
         return { type: "fleet", number: f.number, x: f.x, y: f.y, fleet: f };
+      }
+    }
+    for (const b of this.state.bases || []) {
+      const p = this._baseAnchor(b);
+      const r = Math.max(12, this.scale * 0.35);
+      if (Math.hypot(sx - p.x, sy - p.y) <= r) {
+        return { type: "planet", x: b.x, y: b.y };
       }
     }
     const rPlanet = Math.max(10, this.scale * 0.32);
@@ -333,25 +341,45 @@ export class StarMap {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
 
-    // Deep space
+    this._drawBackdrop(ctx, w, h, now);
+    if (this.state) {
+      this._drawUnknown(ctx);
+      this._drawGrid(ctx, w, h);
+      this._drawRoutes(ctx, now);
+      this._drawPlanets(ctx, now);
+      this._drawBases(ctx);
+      this._drawFleets(ctx, now);
+      this._drawSelection(ctx, now);
+      this._drawCoords(ctx, w, h);
+    }
+  }
+
+  _drawBackdrop(ctx, w, h, now) {
+    const img = this.assets?.getBackdrop?.();
+    if (img) {
+      // Cover the viewport with a slow camera parallax, as Andy recommended.
+      const size = this.state?.size || 18;
+      const par = 0.08;
+      const shiftX = -(this.cx - (size + 1) / 2) * this.scale * par;
+      const shiftY = (this.cy - (size + 1) / 2) * this.scale * par;
+      const cover = Math.max(w / img.width, h / img.height) * 1.15;
+      const dw = img.width * cover, dh = img.height * cover;
+      ctx.drawImage(img, (w - dw) / 2 + shiftX, (h - dh) / 2 + shiftY, dw, dh);
+      const v = ctx.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.25, w / 2, h / 2, Math.max(w, h) * 0.72);
+      v.addColorStop(0, "rgba(0,0,0,0)");
+      v.addColorStop(1, "rgba(5,8,20,0.38)");
+      ctx.fillStyle = v;
+      ctx.fillRect(0, 0, w, h);
+      return;
+    }
     const bg = ctx.createRadialGradient(w * 0.45, h * 0.4, 40, w * 0.5, h * 0.5, Math.max(w, h));
     bg.addColorStop(0, "#0b1428");
     bg.addColorStop(0.55, "#070b16");
     bg.addColorStop(1, "#03050a");
     ctx.fillStyle = bg;
     ctx.fillRect(0, 0, w, h);
-
     this._drawNebulae(ctx, w, h);
     this._drawStars(ctx, w, h, now);
-    if (this.state) {
-      this._drawUnknown(ctx);
-      this._drawGrid(ctx, w, h);
-      this._drawRoutes(ctx, now);
-      this._drawPlanets(ctx, now);
-      this._drawFleets(ctx, now);
-      this._drawSelection(ctx, now);
-      this._drawCoords(ctx, w, h);
-    }
   }
 
   _drawStars(ctx, w, h, now) {
@@ -450,8 +478,9 @@ export class StarMap {
       const p = this.worldToScreen(planet.x, planet.y);
       const r = Math.max(6, this.scale * 0.28);
       const style = this.assets.planetStyle(planet);
-      const img = this.assets.get(style);
+      const img = this.assets.getMap(style) || this.assets.get(style);
       const pulse = planet.yours ? 1 + 0.06 * Math.sin((now || 0) / 400) : 1;
+      const ring = (style === "gas" || style === "homeworld") ? 1.08 : 1;
 
       // Ownership glow
       let glow = "rgba(148,163,184,0.25)";
@@ -465,7 +494,7 @@ export class StarMap {
       ctx.fill();
 
       if (img) {
-        const s = r * 2.2;
+        const s = r * 2.2 * ring;
         ctx.drawImage(img, p.x - s / 2, p.y - s / 2, s, s);
       } else {
         ctx.fillStyle = "#88a";
@@ -484,30 +513,82 @@ export class StarMap {
     }
   }
 
-  _drawFleets(ctx, now) {
-    for (const f of this.state.fleets) {
-      const base = this.worldToScreen(f.x + (f.fx || 0.5) - 0.5, f.y + (f.fy || 0.5) - 0.5);
-      const x = base.x + this.scale * 0.28;
-      const y = base.y - this.scale * 0.28;
-      const selected = this.selection?.type === "fleet" && this.selection.number === f.number;
-      ctx.save();
-      ctx.translate(x, y);
-      ctx.fillStyle = "rgba(7,11,22,0.85)";
-      ctx.strokeStyle = selected ? "#ffc857" : "#6ee7ff";
-      ctx.lineWidth = selected ? 2 : 1.2;
-      const w = Math.max(22, this.scale * 0.42);
-      const h = Math.max(16, this.scale * 0.28);
-      roundRect(ctx, -w / 2, -h / 2, w, h, 4);
-      ctx.fill(); ctx.stroke();
-      ctx.fillStyle = selected ? "#ffc857" : "#6ee7ff";
-      ctx.font = `700 ${Math.max(10, h * 0.7)}px Rajdhani, sans-serif`;
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.fillText(String(f.number), 0, 1);
-      ctx.restore();
+  _fleetPeers(f) {
+    return (this.state.fleets || []).filter((x) => x.x === f.x && x.y === f.y);
+  }
+
+  _fleetAnchor(f) {
+    const peers = this._fleetPeers(f);
+    const i = Math.max(0, peers.findIndex((x) => x.number === f.number));
+    const n = peers.length;
+    let ox = 0.22, oy = 0.22;
+    if (n > 1) {
+      const ang = (i / n) * Math.PI * 2 - Math.PI / 2;
+      ox = Math.cos(ang) * 0.28;
+      oy = Math.sin(ang) * 0.28;
+    }
+    return this.worldToScreen(f.x + ox, f.y + oy);
+  }
+
+  _baseAnchor(b) {
+    return this.worldToScreen(b.x - 0.22, b.y - 0.22);
+  }
+
+  _fleetSize(f) {
+    const kind = flagshipKind(f);
+    const ks = SHIP_CLASS_SCALE[kind] || 0.9;
+    return Math.max(20, this.scale * 0.7) * ks;
+  }
+
+  // Heading clockwise from north (Andy's nose-up sprites). Screen Y is down,
+  // so north is decreasing screen Y: atan2(dx, -dy_screen) = atan2(dx, ay-by).
+  _fleetHeading(f, ax, ay) {
+    if (!f.mission || (f.tx === f.x && f.ty === f.y)) return 0;
+    const b = this.worldToScreen(f.tx, f.ty);
+    return Math.atan2(b.x - ax, ay - b.y);
+  }
+
+  _drawBases(ctx) {
+    for (const b of this.state.bases || []) {
+      const p = this._baseAnchor(b);
+      const img = this.assets.getMap("starbase") || this.assets.get("starbase");
+      const size = Math.max(22, this.scale * 0.8) * (SHIP_CLASS_SCALE.starbase || 1.25);
+      if (img) ctx.drawImage(img, p.x - size / 2, p.y - size / 2, size, size);
     }
   }
 
+  _drawFleets(ctx, now) {
+    for (const f of this.state.fleets) {
+      const a = this._fleetAnchor(f);
+      const kind = flagshipKind(f);
+      const img = this.assets.getMap(kind) || this.assets.get(kind);
+      const selected = this.selection?.type === "fleet" && this.selection.number === f.number;
+      const size = this._fleetSize(f);
+      const heading = this._fleetHeading(f, a.x, a.y);
+      ctx.save();
+      ctx.translate(a.x, a.y);
+      if (img) {
+        ctx.save();
+        ctx.rotate(heading);
+        ctx.drawImage(img, -size / 2, -size / 2, size, size);
+        ctx.restore();
+      }
+      const bw = Math.max(14, this.scale * 0.26);
+      const bh = Math.max(12, this.scale * 0.2);
+      ctx.translate(0, size / 2 + bh * 0.15);
+      ctx.fillStyle = "rgba(7,11,22,0.88)";
+      ctx.strokeStyle = selected ? "#ffc857" : "#6ee7ff";
+      ctx.lineWidth = selected ? 2 : 1.2;
+      roundRect(ctx, -bw / 2, 0, bw, bh, 3);
+      ctx.fill(); ctx.stroke();
+      ctx.fillStyle = selected ? "#ffc857" : "#6ee7ff";
+      ctx.font = `700 ${Math.max(9, bh * 0.75)}px Rajdhani, sans-serif`;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(String(f.number), 0, bh / 2 + 0.5);
+      ctx.restore();
+    }
+  }
   _drawRoutes(ctx, now) {
     const dash = ((now || 0) / 30) % 20;
     const drawLine = (f, tx, ty, eta, color) => {

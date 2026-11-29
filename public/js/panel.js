@@ -1,12 +1,14 @@
 // Side command drawer: planet and fleet panels.
 
 import * as api from "./api.js";
+import { flagshipKind } from "./assets.js";
 
 const UNIT_ORDER = ["scout", "destroyer", "cruiser", "battleship", "transport", "etac", "starbase", "army", "battery"];
 
 export class CommandPanel {
-  constructor({ root, onOrderMode, onToast, onRefresh, onSelectFleet }) {
+  constructor({ root, onOrderMode, onToast, onRefresh, onSelectFleet, assets }) {
     this.root = root;
+    this.assets = assets;
     this.onOrderMode = onOrderMode;
     this.onToast = onToast;
     this.onRefresh = onRefresh;
@@ -57,6 +59,7 @@ export class CommandPanel {
     const worlds = st.planets.filter((p) => p.yours);
     return `
       <div class="kicker">Empire</div>
+      <img class="emblem" src="./assets/emblems/player.png" alt="" width="64" height="64">
       <h2>${esc(e.name)}</h2>
       <p class="coords">Year ${st.year} · ${st.size}×${st.size} galaxy</p>
       <div class="kv" style="margin-top:12px">
@@ -87,8 +90,10 @@ export class CommandPanel {
 
   _planetHTML(st, p) {
     if (!p.yours) {
+      const style = this.assets ? this.assets.planetStyle(p) : (p.explored ? (p.owner ? "terran" : "unowned") : "unknown");
       return `
         <div class="kicker">${p.explored ? (p.owner ? "Alien world" : "Unowned world") : "Unexplored system"}</div>
+        <img class="portrait" src="./assets/planets/${style}.png" alt="" width="160" height="160" onerror="this.style.display='none'">
         <h2>${esc(p.name || "Unknown")}</h2>
         <p class="coords">Sector (${p.x},${p.y})</p>
         <div class="kv" style="margin-top:12px">
@@ -104,8 +109,9 @@ export class CommandPanel {
       const u = units[key];
       if (!u) return "";
       const qty = p.queue?.[key] || 0;
+      const icon = u.is_ship || key === "starbase" ? `./assets/ships/${key === "starbase" ? "starbase" : key}-64.png` : "";
       return `<div class="build-row" data-unit="${key}">
-        <div><div class="name">${esc(u.plural)}</div><div class="cost">${u.cost} pts</div></div>
+        <div class="name-cell">${icon ? `<img class="unit-icon" src="${icon}" alt="" width="28" height="28" onerror="this.style.display='none'">` : ""}<div><div class="name">${esc(u.plural)}</div><div class="cost">${u.cost} pts</div></div></div>
         <div class="stepper">
           <button type="button" data-act="build-dec" data-unit="${key}">−</button>
           <span class="qty">${qty}</span>
@@ -115,11 +121,13 @@ export class CommandPanel {
     }).join("");
     const dock = p.stardock || {};
     const dockChips = Object.entries(dock).filter(([, n]) => n > 0)
-      .map(([k, n]) => `<label class="chip"><input type="checkbox" data-dock="${k}" data-max="${n}" checked> ${n} ${esc(labelUnit(st, k, n))}</label>`)
+      .map(([k, n]) => `<label class="chip"><input type="checkbox" data-dock="${k}" data-max="${n}" checked> <img class="unit-icon" src="./assets/ships/${k}-64.png" alt="" width="20" height="20" onerror="this.style.display='none'"> ${n} ${esc(labelUnit(st, k, n))}</label>`)
       .join("");
     const roes = (st.catalog?.roe || []).map((r) => `<option value="${r.value}">${r.value} — ${esc(r.label)}</option>`).join("");
+    const style = this.assets ? this.assets.planetStyle(p) : (p.is_home ? "homeworld" : "terran");
     return `
       <div class="kicker">${p.is_home ? "Homeworld" : "Colony"}</div>
+      <img class="portrait" src="./assets/planets/${style}.png" alt="" width="160" height="160" onerror="this.style.display='none'">
       <h2>${esc(p.name)}</h2>
       <p class="coords">Sector (${p.x},${p.y})</p>
       <div class="kv" style="margin-top:10px">
@@ -157,7 +165,8 @@ export class CommandPanel {
 
   _fleetHTML(st, f) {
     const ships = Object.entries(f.ships || {}).filter(([, n]) => n > 0)
-      .map(([k, n]) => `<span class="chip">${n} ${esc(labelUnit(st, k, n))}</span>`).join("") || "<span class='muted'>No ships</span>";
+      .map(([k, n]) => `<span class="chip"><img class="unit-icon" src="./assets/ships/${k}-64.png" alt="" width="20" height="20" onerror="this.style.display='none'"> ${n} ${esc(labelUnit(st, k, n))}</span>`).join("") || "<span class='muted'>No ships</span>";
+    const flag = flagshipKind(f);
     const roeOpts = (st.catalog?.roe || []).map((r) =>
       `<option value="${r.value}" ${r.value === f.roe ? "selected" : ""}>${r.value} — ${esc(r.label)}</option>`
     ).join("");
@@ -170,6 +179,7 @@ export class CommandPanel {
     `).join("");
     return `
       <div class="kicker">Fleet</div>
+      <img class="portrait ship-portrait" src="./assets/ships/${flag}.png" alt="" width="160" height="160" onerror="this.style.display='none'">
       <h2>Fleet ${f.number}</h2>
       <p class="coords">Sector (${f.x},${f.y}) · speed ${f.speed || 0}/${f.max_speed}</p>
       <div class="ships">${ships}</div>

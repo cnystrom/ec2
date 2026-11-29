@@ -122,6 +122,7 @@ async function boot() {
   map = new StarMap($("starmap"), assets);
   panel = new CommandPanel({
     root: $("drawer-body"),
+    assets,
     onToast: toast,
     onRefresh: () => refresh(panel.selection),
     onOrderMode: (info) => enterTargeting(info),

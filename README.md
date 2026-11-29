@@ -46,7 +46,7 @@ python3 -m unittest discover -s tests -v
 ## Phase 1 features
 
 - New Game / Continue (empire name, 4/9/16/25 empires, optional seed, difficulty)
-- Zoom/pan canvas star map with starfield and nebula, sector coordinates,
+- Zoom/pan canvas star map with Andy's deep-space backdrop, sector coordinates,
   fog / Unknown Space, owned / scouted / alien worlds, fleet badges,
   animated route lines with ETA, Center Homeworld and +/- controls
 - Planet panel: production, stores, tax slider, build queue, commission
@@ -55,8 +55,9 @@ python3 -m unittest discover -s tests -v
   missions, cancel/change before ending the turn
 - End Turn runs `estcon.maint` + AI Rogues and fills the Turn Report
   drawer (Jump to Sector, world-naming prompt for new colonies)
-- Art slots in `public/assets/` — see `ASSETS-FOR-ANDY.md`. Missing
-  sprites fall back to crisp vector art automatically.
+- Andy's Phase 1 art pack is wired in `public/assets/` (ships, planets,
+  emblems, and the deep-space backdrop). Missing optional slots still
+  fall back to crisp vector art. See `ASSETS-FOR-ANDY.md`.
 
 ## Security (from day one)
 

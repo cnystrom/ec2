@@ -57,6 +57,9 @@ function drawShipFallback(kind, size = 128) {
   const color = SHIP_COLORS[kind] || "#6ee7ff";
   ctx.translate(size / 2, size / 2);
   ctx.scale(size / 128, size / 128);
+  // Vector fallbacks face east in local coords; rotate so the nose points
+  // north (up), matching Andy's sprites. Heading 0 = north, clockwise.
+  ctx.rotate(-Math.PI / 2);
   // Soft glow
   const g = ctx.createRadialGradient(0, 0, 4, 0, 0, 58);
   g.addColorStop(0, color + "66");
@@ -170,30 +173,76 @@ function drawEmblemFallback(kind, size = 128) {
   return canvas;
 }
 
+
+export const SHIP_CLASS_SCALE = {
+  scout: 0.6, destroyer: 0.75, cruiser: 0.9, battleship: 1.1,
+  transport: 0.9, etac: 0.9, starbase: 1.25,
+};
+
+const FLAGSHIP_ORDER = ["battleship", "cruiser", "destroyer", "etac", "transport", "scout"];
+
+/** Dominant ship class for a fleet icon. */
+export function flagshipKind(fleet) {
+  const ships = fleet?.ships || {};
+  for (const k of FLAGSHIP_ORDER) {
+    if (ships[k] > 0) return k;
+  }
+  return "scout";
+}
+
 export class AssetLibrary {
   constructor() {
     this.images = {};
     this.fallbacks = {};
     this.present = {};
+    this.backdrop = null;
   }
 
   async load() {
     const jobs = [];
     const register = (key, file, fallback) => {
-      this.fallbacks[key] = fallback;
+      if (fallback) this.fallbacks[key] = fallback;
       jobs.push(loadImage(BASE + file).then((img) => {
         if (img) {
           this.images[key] = img;
           this.present[key] = true;
-        } else {
+        } else if (fallback) {
           this.images[key] = fallback;
           this.present[key] = false;
         }
       }));
     };
-    for (const k of SHIP_KEYS) register(k, SHIP_FILES[k], drawShipFallback(k, 256));
-    for (const k of PLANET_KEYS) register(k, PLANET_FILES[k], drawPlanetFallback(k, 256));
-    for (const k of EMBLEM_KEYS) register(k, EMBLEM_FILES[k], drawEmblemFallback(k, 128));
+    for (const k of SHIP_KEYS) {
+      register(k, SHIP_FILES[k], drawShipFallback(k, 256));
+      register(`${k}-64`, `assets/ships/${k}-64.png`, null);
+    }
+    for (const k of PLANET_KEYS) {
+      register(k, PLANET_FILES[k], drawPlanetFallback(k, 256));
+      register(`${k}-128`, `assets/planets/${k}-128.png`, null);
+    }
+    for (const k of EMBLEM_KEYS) {
+      register(k, EMBLEM_FILES[k], drawEmblemFallback(k, 128));
+      register(`${k}-128`, `assets/emblems/${k}-128.png`, null);
+    }
+    // Web backdrop: prefer the 1920×1080 JPG (~146 KB). PNG / legacy names are optional.
+    jobs.push((async () => {
+      const candidates = [
+        "assets/fx/backdrop.jpg",
+        "assets/fx/backdrop.png",
+        "assets/fx/starfield.jpg",
+        "assets/fx/starfield.png",
+        "assets/fx/nebula.png",
+        "assets/backdrops/backdrop.jpg",
+      ];
+      for (const file of candidates) {
+        const img = await loadImage(BASE + file);
+        if (img) {
+          this.backdrop = img;
+          this.present.backdrop = true;
+          break;
+        }
+      }
+    })());
     await Promise.all(jobs);
     return this;
   }
@@ -202,12 +251,34 @@ export class AssetLibrary {
     return this.images[key] || this.fallbacks[key] || null;
   }
 
+  /** Map-sized icon: 64px ships, 128px planets, then the 512 master, then fallback. */
+  getMap(key) {
+    if (!key) return null;
+    if (SHIP_KEYS.includes(key)) {
+      return this.images[`${key}-64`] || this.images[key] || this.fallbacks[key] || null;
+    }
+    return this.images[`${key}-128`] || this.images[key] || this.fallbacks[key] || null;
+  }
+
+  getPanel(key) {
+    return this.images[key] || this.fallbacks[key] || null;
+  }
+
+  getBackdrop() {
+    return this.backdrop;
+  }
+
   planetStyle(planet) {
     if (!planet.explored) return "unknown";
     if (planet.is_home) return "homeworld";
     if (!planet.owner) return "unowned";
     const palettes = ["terran", "desert", "ice", "jungle", "barren", "gas", "volcanic"];
     const n = (planet.x * 17 + planet.y * 31 + (planet.potential || 0) * 13) >>> 0;
-    return palettes[n % palettes.length];
+    let style = palettes[n % palettes.length];
+    // Andy's desert covers "desert / barren". Use it when barren.png is not present.
+    if (style === "barren" && !this.present.barren && (this.present.desert || this.fallbacks.desert)) {
+      style = "desert";
+    }
+    return style;
   }
 }
