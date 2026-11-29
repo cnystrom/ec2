@@ -8,7 +8,14 @@ export const PLANET_KEYS = [
   "homeworld", "terran", "desert", "ice", "jungle",
   "barren", "gas", "volcanic", "unowned", "unknown",
 ];
-export const EMBLEM_KEYS = ["player", "rogue", "enemy", "fleet"];
+export const EMBLEM_KEYS = ["player", "rogue", "enemy", "fleet", "stellar-concord", "iron-syndicate"];
+export const FX_KEYS = ["beam-friendly", "beam-hostile", "explosion", "shield-impact", "warp-arrival"];
+export const FACTION_EMBLEMS = ["rogue", "stellar-concord", "iron-syndicate", "enemy"];
+export function emblemKeyForEmpire(emp, yours = false) {
+  if (yours || Number(emp) === 1) return "player";
+  const i = Math.max(0, Number(emp) - 2);
+  return FACTION_EMBLEMS[i % FACTION_EMBLEMS.length];
+}
 
 const SHIP_FILES = Object.fromEntries(SHIP_KEYS.map((k) => [k, `assets/ships/${k}.png`]));
 const PLANET_FILES = Object.fromEntries(PLANET_KEYS.map((k) => [k, `assets/planets/${k}.png`]));
@@ -224,6 +231,9 @@ export class AssetLibrary {
       register(k, EMBLEM_FILES[k], drawEmblemFallback(k, 128));
       register(`${k}-128`, `assets/emblems/${k}-128.png`, null);
     }
+    for (const k of FX_KEYS) {
+      register(k, `assets/fx/${k}.png`, null);
+    }
     // Web backdrop: prefer the 1920×1080 JPG (~146 KB). PNG / legacy names are optional.
     jobs.push((async () => {
       const candidates = [
@@ -266,6 +276,14 @@ export class AssetLibrary {
 
   getBackdrop() {
     return this.backdrop;
+  }
+
+  getFx(key) {
+    return this.images[key] || null;
+  }
+
+  emblemKey(emp, yours = false) {
+    return emblemKeyForEmpire(emp, yours);
   }
 
   planetStyle(planet) {

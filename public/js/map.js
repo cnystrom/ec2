@@ -252,7 +252,7 @@ export class StarMap {
       const p = this._baseAnchor(b);
       const r = Math.max(12, this.scale * 0.35);
       if (Math.hypot(sx - p.x, sy - p.y) <= r) {
-        return { type: "planet", x: b.x, y: b.y };
+        return { type: "starbase", number: b.number, x: b.x, y: b.y, base: b };
       }
     }
     const rPlanet = Math.max(10, this.scale * 0.32);
@@ -553,6 +553,19 @@ export class StarMap {
       const p = this._baseAnchor(b);
       const img = this.assets.getMap("starbase") || this.assets.get("starbase");
       const size = Math.max(22, this.scale * 0.8) * (SHIP_CLASS_SCALE.starbase || 1.25);
+      const selected = this.selection?.type === "starbase" && this.selection.number === b.number;
+      if (b.in_orbit) {
+        const world = this.worldToScreen(b.x, b.y);
+        const radius = Math.max(size * 0.95, this.scale * 0.42);
+        ctx.save();
+        ctx.strokeStyle = selected ? "rgba(255,200,87,0.85)" : "rgba(110,231,255,0.55)";
+        ctx.lineWidth = selected ? 2 : 1.2;
+        ctx.setLineDash([4, 5]);
+        ctx.beginPath();
+        ctx.arc(world.x, world.y, radius, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
       if (img) ctx.drawImage(img, p.x - size / 2, p.y - size / 2, size, size);
     }
   }
@@ -631,6 +644,15 @@ export class StarMap {
     if (this.preview && this.targeting) {
       const f = this.state.fleets.find((fl) => fl.number === this.targeting.fleet);
       if (f) drawLine(f, this.preview.x, this.preview.y, this.preview.eta, "rgba(255,200,87,0.95)");
+      if (this.targeting.starbase) {
+        const b = this.state.bases.find((bb) => bb.number === this.targeting.starbase);
+        if (b) drawLine({ x: b.x, y: b.y, mission: 1 }, this.preview.x, this.preview.y, this.preview.eta, "rgba(255,200,87,0.95)");
+      }
+    }
+    for (const b of this.state.bases || []) {
+      if (!b.moving || (b.tx === b.x && b.ty === b.y)) continue;
+      const selected = this.selection?.type === "starbase" && this.selection.number === b.number;
+      drawLine({ x: b.x, y: b.y, mission: 1 }, b.tx, b.ty, b.eta, selected ? "rgba(255,200,87,0.95)" : "rgba(167,139,250,0.8)");
     }
   }
 

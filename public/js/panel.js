@@ -46,6 +46,11 @@ export class CommandPanel {
       this.root.innerHTML = f ? this._fleetHTML(st, f) : `<p class="muted">Fleet not found.</p>`;
       return;
     }
+    if (sel.type === "starbase") {
+      const b = (st.bases || []).find((x) => x.number === sel.number);
+      this.root.innerHTML = b ? this._starbaseHTML(st, b) : `<p class="muted">Starbase not found.</p>`;
+      return;
+    }
     const planet = st.planets.find((p) => p.x === sel.x && p.y === sel.y);
     if (planet) {
       this.root.innerHTML = this._planetHTML(st, planet);
@@ -133,8 +138,8 @@ export class CommandPanel {
       <div class="kv" style="margin-top:10px">
         <span>Production</span><span>${fmt(p.production)} / ${p.potential}</span>
         <span>Stored points</span><span>${fmt(p.stored)}</span>
-        <span>Armies</span><span>${p.armies}</span>
-        <span>Ground batteries</span><span>${p.batteries}</span>
+        <span>Armies on world</span><span class="emphasis">${p.armies}</span>
+        <span>Ground batteries</span><span class="emphasis">${p.batteries}</span>
         <span>Starbase in orbit</span><span>${p.has_base ? "Yes" : "No"}</span>
       </div>
       <hr class="divider">
@@ -160,7 +165,18 @@ export class CommandPanel {
           <button type="button" class="btn primary wide" data-act="commission" data-x="${p.x}" data-y="${p.y}">Commission fleet</button>
           ${dock.starbase > 0 ? `<button type="button" class="btn wide" data-act="commission-base" data-x="${p.x}" data-y="${p.y}">Commission starbase (${dock.starbase})</button>` : ""}
         </div>` : ""}
+      ${this._planetBasesHTML(st, p)}
     `;
+  }
+
+  _planetBasesHTML(st, p) {
+    const bases = (st.bases || []).filter((b) => b.x === p.x && b.y === p.y);
+    if (!bases.length) return "";
+    return `<hr class="divider"><h3>Starbases in orbit</h3>` + bases.map((b) => `
+      <div class="row" style="margin-top:6px">
+        <button type="button" class="btn slim" data-act="select-base" data-base="${b.number}" data-x="${b.x}" data-y="${b.y}">Starbase ${b.number}</button>
+        <span class="fineprint">${esc(b.order_text)}</span>
+      </div>`).join("");
   }
 
   _fleetHTML(st, f) {
@@ -183,10 +199,14 @@ export class CommandPanel {
       <h2>Fleet ${f.number}</h2>
       <p class="coords">Sector (${f.x},${f.y}) · speed ${f.speed || 0}/${f.max_speed}</p>
       <div class="ships">${ships}</div>
-      ${f.tt_loaded ? `<p class="fineprint">${f.tt_loaded} transport${f.tt_loaded > 1 ? "s" : ""} loaded with armies.</p>` : ""}
+      <p class="fineprint">
+        ${f.armies || f.tt_loaded ? `<strong>${f.tt_loaded}</strong> troop transport${f.tt_loaded === 1 ? "" : "s"} loaded with <strong>${f.armies || f.tt_loaded}</strong> arm${(f.armies || f.tt_loaded) === 1 ? "y" : "ies"}. ${f.tt_empty ? f.tt_empty + " empty." : ""}` : (f.tt_empty ? `${f.tt_empty} empty troop transport${f.tt_empty === 1 ? "" : "s"} (no armies loaded).` : "")}
+        ${f.mixed_bonus ? `<span class="mixed-badge">${esc(f.mixed_bonus_label)} mixed fleet</span>` : ""}
+      </p>
       <div class="kv">
         <span>Current order</span><span>${esc(f.order_text)}</span>
         <span>ETA</span><span>${f.eta ? f.eta + " year" + (f.eta === 1 ? "" : "s") : "—"}</span>
+        <span>Combat strength</span><span>${f.strength != null ? fmt(f.strength) : "—"}${f.mixed_bonus ? " (" + esc(f.mixed_bonus_label) + ")" : ""}</span>
       </div>
       <hr class="divider">
       <h3>Rules of engagement</h3>
@@ -200,8 +220,84 @@ export class CommandPanel {
       <h3>Orders</h3>
       <p class="fineprint">Choose a mission, then click a sector on the map. You can change or cancel before ending the turn.</p>
       <div class="mission-grid">${missionBtns}</div>
+      ${f.mission ? `
+        <div class="roe-box" style="margin-top:10px">
+          <label>Cruise speed
+            <input type="range" min="1" max="${f.max_speed}" value="${f.speed || f.max_speed}" data-act="fleet-speed" data-fleet="${f.number}">
+          </label>
+          <div class="roe-label" id="fleet-speed-label">${f.speed || f.max_speed} / ${f.max_speed}</div>
+        </div>` : ""}
       <div class="row" style="margin-top:10px">
         <button type="button" class="btn danger wide" data-act="cancel-order" data-fleet="${f.number}">Cancel order</button>
+      </div>
+      ${this._groundHTML(st, f)}
+      ${this._manageHTML(st, f)}
+    `;
+  }
+
+  _groundHTML(st, f) {
+    const planet = (st.planets || []).find((p) => p.x === f.x && p.y === f.y && p.yours);
+    if (!planet) return "";
+    const canLoad = (f.tt_empty || 0) > 0 && (planet.armies || 0) > 0;
+    const canUnload = (f.tt_loaded || 0) > 0;
+    if (!canLoad && !canUnload) {
+      return `<hr class="divider"><h3>Ground operations</h3>
+        <p class="fineprint">This world has <strong>${planet.armies}</strong> armies and <strong>${planet.batteries}</strong> ground batteries. ${f.ships?.transport ? "Load armies onto empty transports, or unload here." : "Bring troop transports to load or unload armies."}</p>`;
+    }
+    return `
+      <hr class="divider">
+      <h3>Ground operations</h3>
+      <p class="fineprint">World armies: <strong>${planet.armies}</strong> · Ground batteries: <strong>${planet.batteries}</strong> · Loaded on this fleet: <strong>${f.tt_loaded || 0}</strong> · Empty transports: <strong>${f.tt_empty || 0}</strong></p>
+      <div class="ground-box">
+        ${canLoad ? `<button type="button" class="btn primary" data-act="load" data-fleet="${f.number}">Load armies (${Math.min(f.tt_empty, planet.armies)})</button>` : ""}
+        ${canUnload ? `<button type="button" class="btn" data-act="unload" data-fleet="${f.number}">Unload armies (${f.tt_loaded})</button>` : ""}
+      </div>`;
+  }
+
+  _manageHTML(st, f) {
+    const here = (st.fleets || []).filter((o) => o.number !== f.number && o.x === f.x && o.y === f.y);
+    const others = (st.fleets || []).filter((o) => o.number !== f.number);
+    const merge = here.map((o) =>
+      `<button type="button" class="btn slim" data-act="merge" data-fleet="${f.number}" data-host="${o.number}">Merge into Fleet ${o.number}</button>`
+    ).join("");
+    const shipInputs = Object.entries(f.ships || {}).filter(([, n]) => n > 0).map(([k, n]) =>
+      `<label class="chip">${n} ${esc(labelUnit(st, k, n))}
+        <input type="number" min="0" max="${k === "transport" ? (f.tt_empty || n) : n}" value="0" data-split="${k}" style="width:3.5em">
+      </label>`
+    ).join("");
+    const loadedInput = (f.tt_loaded || 0) > 0
+      ? `<label class="chip">${f.tt_loaded} loaded transports <input type="number" min="0" max="${f.tt_loaded}" value="0" data-split="tt_loaded" style="width:3.5em"></label>`
+      : "";
+    return `
+      <hr class="divider">
+      <h3>Fleet management</h3>
+      ${merge ? `<div class="mgmt-box">${merge}</div>` : `<p class="fineprint">Another fleet in this sector can merge or receive a transfer. Use Join to rendezvous with a distant fleet.</p>`}
+      <p class="fineprint">Detach some ships into a new fleet (leave at least one behind):</p>
+      <div class="mgmt-box">${shipInputs} ${loadedInput}</div>
+      <button type="button" class="btn wide" data-act="split" data-fleet="${f.number}">Detach into new fleet</button>
+      ${here.length ? `<p class="fineprint" style="margin-top:8px">Or transfer the selected ships into:</p>
+        <div class="mgmt-box">${here.map((o) => `<button type="button" class="btn slim" data-act="transfer" data-fleet="${f.number}" data-host="${o.number}">Transfer to Fleet ${o.number}</button>`).join("")}</div>` : ""}
+    `;
+  }
+
+  _starbaseHTML(st, b) {
+    const planet = (st.planets || []).find((p) => p.x === b.x && p.y === b.y);
+    return `
+      <div class="kicker">Starbase</div>
+      <img class="portrait ship-portrait" src="./assets/ships/starbase.png" alt="" width="160" height="160" onerror="this.style.display='none'">
+      <h2>Starbase ${b.number}</h2>
+      <p class="coords">Sector (${b.x},${b.y})${b.in_orbit ? " · in orbit" : ""}</p>
+      <div class="kv">
+        <span>Current order</span><span>${esc(b.order_text)}</span>
+        <span>ETA</span><span>${b.eta ? b.eta + " year" + (b.eta === 1 ? "" : "s") : "—"}</span>
+        <span>World</span><span>${planet ? esc(planet.name) : "Open space"}</span>
+      </div>
+      <hr class="divider">
+      <h3>Orders</h3>
+      <p class="fineprint">Starbases move one sector per year. Guard a sector by moving there — they defend whatever world they orbit.</p>
+      <div class="mission-grid">
+        <button type="button" class="btn" data-act="base-move" data-base="${b.number}" data-name="Move Starbase">Move / Guard Sector</button>
+        ${b.moving ? `<button type="button" class="btn danger" data-act="base-halt" data-base="${b.number}">Halt</button>` : ""}
       </div>
     `;
   }
@@ -219,6 +315,16 @@ export class CommandPanel {
         }
         this._taxWait = setTimeout(async () => {
           await api.setTax(val);
+          await this.onRefresh();
+        }, e.type === "change" ? 0 : 200);
+      } else if (act === "fleet-speed") {
+        const fleet = Number(t.dataset.fleet);
+        const speed = Number(t.value);
+        const label = this.root.querySelector("#fleet-speed-label");
+        if (label) label.textContent = `${speed} / ${t.max}`;
+        clearTimeout(this._spdWait);
+        this._spdWait = setTimeout(async () => {
+          await api.setSpeed(fleet, speed);
           await this.onRefresh();
         }, e.type === "change" ? 0 : 200);
       } else if (act === "fleet-roe") {
@@ -293,6 +399,50 @@ export class CommandPanel {
       } else if (act === "cancel-order") {
         await api.cancelOrder(Number(btn.dataset.fleet));
         this.onToast("Orders cancelled.");
+        await this.onRefresh();
+      } else if (act === "load") {
+        await api.loadArmies(Number(btn.dataset.fleet));
+        this.onToast("Armies loaded onto troop transports.");
+        await this.onRefresh();
+      } else if (act === "unload") {
+        await api.unloadArmies(Number(btn.dataset.fleet));
+        this.onToast("Armies unloaded onto the world.");
+        await this.onRefresh();
+      } else if (act === "merge") {
+        const result = await api.mergeFleets(Number(btn.dataset.fleet), Number(btn.dataset.host));
+        this.onToast("Fleets merged.");
+        await this.onRefresh();
+        this.onSelectFleet?.({ type: "fleet", number: result.number, x: result.x, y: result.y });
+      } else if (act === "split") {
+        const ships = {};
+        for (const input of this.root.querySelectorAll("[data-split]")) {
+          const n = Number(input.value);
+          if (n > 0) ships[input.dataset.split] = n;
+        }
+        const result = await api.splitFleet(Number(btn.dataset.fleet), ships);
+        this.onToast(`The ${result.fleet?.number ?? "new"} Fleet has been formed.`);
+        await this.onRefresh();
+        if (result.fleet) this.onSelectFleet?.({ type: "fleet", number: result.fleet.number, x: result.fleet.x, y: result.fleet.y });
+      } else if (act === "transfer") {
+        const ships = {};
+        for (const input of this.root.querySelectorAll("[data-split]")) {
+          const n = Number(input.value);
+          if (n > 0) ships[input.dataset.split] = n;
+        }
+        await api.transferShips(Number(btn.dataset.fleet), Number(btn.dataset.host), ships);
+        this.onToast("Ships transferred.");
+        await this.onRefresh();
+      } else if (act === "select-base") {
+        this.onSelectFleet?.({ type: "starbase", number: Number(btn.dataset.base), x: Number(btn.dataset.x), y: Number(btn.dataset.y) });
+      } else if (act === "base-move") {
+        this.onOrderMode({
+          starbase: Number(btn.dataset.base),
+          name: btn.dataset.name || "Move Starbase",
+          needsTarget: true,
+        });
+      } else if (act === "base-halt") {
+        await api.haltStarbase(Number(btn.dataset.base));
+        this.onToast("Starbase holding position.");
         await this.onRefresh();
       }
     } catch (err) {

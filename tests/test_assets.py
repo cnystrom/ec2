@@ -35,6 +35,16 @@ WIRED = [
     "/assets/planets/ice-128.png",
     "/assets/planets/gas.png",
     "/assets/planets/gas-128.png",
+    "/assets/planets/jungle.png",
+    "/assets/planets/jungle-128.png",
+    "/assets/planets/barren.png",
+    "/assets/planets/barren-128.png",
+    "/assets/planets/volcanic.png",
+    "/assets/planets/volcanic-128.png",
+    "/assets/planets/unowned.png",
+    "/assets/planets/unowned-128.png",
+    "/assets/planets/unknown.png",
+    "/assets/planets/unknown-128.png",
     # Emblems
     "/assets/emblems/player.png",
     "/assets/emblems/player-128.png",
@@ -42,18 +52,19 @@ WIRED = [
     "/assets/emblems/enemy-128.png",
     "/assets/emblems/rogue.png",
     "/assets/emblems/rogue-128.png",
-    # Backdrop (JPG must be allowed under assets/fx/)
-    "/assets/fx/backdrop.jpg",
-]
-
-# Still vector fallbacks — must not be invented by the server.
-OPTIONAL_ABSENT = [
-    "/assets/planets/jungle.png",
-    "/assets/planets/barren.png",
-    "/assets/planets/volcanic.png",
-    "/assets/planets/unowned.png",
-    "/assets/planets/unknown.png",
     "/assets/emblems/fleet.png",
+    "/assets/emblems/fleet-128.png",
+    "/assets/emblems/stellar-concord.png",
+    "/assets/emblems/stellar-concord-128.png",
+    "/assets/emblems/iron-syndicate.png",
+    "/assets/emblems/iron-syndicate-128.png",
+    # Backdrop + Phase 2 combat FX
+    "/assets/fx/backdrop.jpg",
+    "/assets/fx/beam-friendly.png",
+    "/assets/fx/beam-hostile.png",
+    "/assets/fx/explosion.png",
+    "/assets/fx/shield-impact.png",
+    "/assets/fx/warp-arrival.png",
 ]
 
 
@@ -99,11 +110,16 @@ class WiredAssetTests(DataTest):
             self.assertEqual(status, 200, msg=path)
             self.assertGreater(len(body), 500, msg=path)
 
-    def test_optional_slots_remain_absent(self):
-        for path in OPTIONAL_ABSENT:
-            with self.assertRaises(urllib.error.HTTPError) as cm:
-                self.pull(path)
-            self.assertEqual(cm.exception.code, 404, msg=path)
+    def test_phase2_modules_and_fx_also_under_ec2_prefix(self):
+        for path in (
+            "/ec2/assets/planets/jungle.png",
+            "/ec2/assets/fx/beam-friendly.png",
+            "/ec2/js/battle.js",
+            "/ec2/js/diplomacy.js",
+        ):
+            status, ctype, body = self.pull(path)
+            self.assertEqual(status, 200, msg=path)
+            self.assertGreater(len(body), 100, msg=path)
 
     def test_asset_directories_are_not_listed(self):
         for path in ("/assets/", "/assets/ships/", "/assets/fx/", "/ec2/assets/planets/"):
@@ -119,6 +135,13 @@ class WiredAssetTests(DataTest):
         self.assertIn("${k}-64", js)
         self.assertIn("assets/ships/", js)
         self.assertIn("getBackdrop", js)
+        self.assertIn("beam-friendly", js)
+        self.assertIn("shield-impact", js)
+        self.assertIn("warp-arrival", js)
+        self.assertIn("getFx", js)
+        battle_js = (Path(__file__).resolve().parents[1] / "public/js/battle.js").read_text(encoding="utf-8")
+        self.assertIn("lighter", battle_js)
+        self.assertIn("dist / 400", battle_js)
         map_js = (Path(__file__).resolve().parents[1] / "public/js/map.js").read_text(encoding="utf-8")
         self.assertIn("rotate(heading)", map_js)
         self.assertIn("clockwise from north", map_js)

@@ -1,10 +1,10 @@
-# Esterian Conquest 2 (EC2) — Phase 1
+# Esterian Conquest 2 (EC2) — Phase 2
 
 A modern, web-playable command deck for **Esterian Conquest**, running the
-**real EC 2.2 rules and turn-resolution engine** (`estcon`). Phase 1 is a
-solo instant-turn vertical slice versus computer Rogues: an interactive
-star map, planet and fleet command panels, click-to-order fleets, and a
-turn-report drawer.
+**real EC 2.2 rules and turn-resolution engine** (`estcon`). It is a solo
+instant-turn game versus computer Rogues: an interactive star map, planet
+and fleet command panels, full EC1 fleet and ground orders, diplomacy and
+inter-empire mail, and an animated 2D tactical battle replay.
 
 This is a local build. It is not on GitHub yet and is not deployed to
 olenska. The intended public path is `https://esterian-conquest.org/ec2/`.
@@ -43,7 +43,10 @@ Environment variables:
 python3 -m unittest discover -s tests -v
 ```
 
-## Phase 1 features
+## Features
+
+Phase 1 command deck:
+
 
 - New Game / Continue (empire name, 4/9/16/25 empires, optional seed, difficulty)
 - Zoom/pan canvas star map with Andy's deep-space backdrop, sector coordinates,
@@ -55,9 +58,25 @@ python3 -m unittest discover -s tests -v
   missions, cancel/change before ending the turn
 - End Turn runs `estcon.maint` + AI Rogues and fills the Turn Report
   drawer (Jump to Sector, world-naming prompt for new colonies)
-- Andy's Phase 1 art pack is wired in `public/assets/` (ships, planets,
-  emblems, and the deep-space backdrop). Missing optional slots still
-  fall back to crisp vector art. See `ASSETS-FOR-ANDY.md`.
+- Andy's art packs are wired in `public/assets/` (ships, planets, emblems,
+  deep-space backdrop, and Phase 2 combat FX). See `ASSETS-FOR-ANDY.md`.
+
+Phase 2:
+
+- Starbases: commission, move one sector a year, guard/defend a sector,
+  drawn with Andy's starbase sprite and an orbit ring
+- Troop transports: load and unload armies at owned worlds; Invade and
+  Blitz orders against enemy or unowned worlds (army counts shown on
+  fleets and in planet panels)
+- Full EC1 mission set: Move, Patrol/Guard Sector, Guard Starbase, View
+  / Scout World, Colonize, Bombard, Invade, Blitz, Join/Merge, Rendezvous
+- Fleet management: split, merge, transfer, cruise speed, 0–10 ROE, and a
+  +10% / +20% mixed-warship badge when a fleet has 2+ of DD/CA/BB
+- Diplomacy & Intel drawer: empire standings, Enemy toggle wired to the
+  EC1 enemy list, inter-empire messages, unread badge in the HUD
+- Animated 2D battle replay (HTML5 Canvas): Watch Battle on turn-report
+  combat / bombard / invasion entries, Andy's ship sprites and FX,
+  Play / Pause / Step / 1x–2x / Replay
 
 ## Security (from day one)
 

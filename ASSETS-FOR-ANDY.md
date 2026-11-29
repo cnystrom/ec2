@@ -68,24 +68,64 @@ barren worlds (Andy's brief lists desert as “desert / barren”).
 
 ---
 
-## Remaining optional slots (Phase 2 / 3)
+## Phase 2 art pack (wired)
 
-These still use the built-in vector fallbacks. Add a transparent PNG at
-the path below if you want to replace one; no code change is needed.
-Preferred sizes match the pack: planets 512 + 128, emblems 512 + 128,
-ships 512 + 64.
+Andy's Phase 2 pack fills the remaining planet and emblem slots and adds
+combat FX for the tactical battle replay viewer. Current picks only
+(earlier `-v1` / `-v2` drafts in the pack are kept for the record and
+were not copied).
+
+### Planets — `public/assets/planets/`
+
+| Slot (512 / 128) | Source in Andy's pack |
+|---|---|
+| `jungle.png` / `jungle-128.png` | `planet-jungle-v2.png` |
+| `barren.png` / `barren-128.png` | `planet-barren-v1.png` (cool grey-brown, distinct from desert v2) |
+| `volcanic.png` / `volcanic-128.png` | `planet-volcanic-v2.png` |
+| `unowned.png` / `unowned-128.png` | `planet-unowned-v3.png` |
+| `unknown.png` / `unknown-128.png` | `planet-unknown-v2.png` (holo orb + discreet “?”) |
+
+Unexplored systems use `unknown`. Unclaimed explored worlds use `unowned`.
+Barren worlds now use the barren art (the desert fallback only applies if
+`barren.png` is missing).
+
+### Emblems — `public/assets/emblems/`
+
+| Slot (512 / 128) | Source in Andy's pack |
+|---|---|
+| `fleet.png` / `fleet-128.png` | `emblem-fleet-v1.png` |
+| `rogue.png` / `rogue-128.png` | `emblem-rogue-corsairs-v2.png` (distinct from the Hegemony `enemy` mark) |
+| `stellar-concord.png` / `stellar-concord-128.png` | `emblem-stellar-concord-v2.png` |
+| `iron-syndicate.png` / `iron-syndicate-128.png` | `emblem-iron-syndicate-v1.png` |
+
+The player empire still uses Terran Dominion (`player`). Additional AI
+empires cycle `rogue` → `stellar-concord` → `iron-syndicate` → `enemy`
+(Hegemony) by empire id so standings and battle replays have distinct
+heraldry.
+
+### Combat FX — `public/assets/fx/`
+
+| Slot | Source | Notes |
+|---|---|---|
+| `beam-friendly.png` (512×128) | `fx-laser-beam-cyan-v3.png` | Attacker / friendly volleys |
+| `beam-hostile.png` (512×128) | `fx-laser-beam-crimson-v3.png` | Defender / hostile volleys |
+| `explosion.png` (512×512) | `fx-explosion-v3.png` | Hull losses |
+| `shield-impact.png` (512×512) | `fx-shield-impact-v2.png` | Incoming hits; arc faces the shot |
+| `warp-arrival.png` (512×512) | `fx-warp-arrival-v2.png` | Replay open / fleet fade-in |
+
+The battle viewer composites these as emissive sprites (`lighter` / additive)
+per Andy's notes: beams translate to the muzzle, rotate by `atan2(dy, dx)`,
+scale x by `dist/400` (y stays 1) with the emitter at (70, 64); shield
+impact is offset ~20 px left of centre and rotated so the arc faces the
+incoming shot; explosion / shield / warp scale and fade over a few hundred
+milliseconds.
+
+## Remaining optional slots
 
 | File | Notes |
 |---|---|
-| `public/assets/planets/jungle.png` (+ `jungle-128.png`) | Deep green, cloudy world. |
-| `public/assets/planets/barren.png` (+ `barren-128.png`) | Distinct grey-brown rock, if it should differ from desert. |
-| `public/assets/planets/volcanic.png` (+ `volcanic-128.png`) | Dark rock, lava glow. |
-| `public/assets/planets/unowned.png` (+ `unowned-128.png`) | Quiet unclaimed world — cooler, less “owned”. |
-| `public/assets/planets/unknown.png` (+ `unknown-128.png`) | Unexplored system marker; must read at 32 px. A discreet “?” is fine if it stays elegant. |
-| `public/assets/emblems/fleet.png` (+ `fleet-128.png`) | Optional custom fleet badge. |
-| Extra faction emblems | More rival marks if later empires get their own heraldry. |
 | `public/assets/fx/backdrop-hi.png` | Optional 2560×1440 deep-space PNG for retina kiosks; not needed on the web path. |
-| Combat / arrival FX, UI chrome, audio | Phase 2–3 polish, not sprite slots the current loader looks for. |
+| UI chrome, audio | Later polish. |
 
 Style to stay consistent with the wired pack: crisp modern sci-fi
 (Stellaris / Master of Orion), transparent background, sRGB, ~8–12%

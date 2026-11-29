@@ -63,12 +63,16 @@ class SmokeTest(DataTest):
             self.assertIn("image/jpeg", ctype)
             self.assertGreater(len(body), 1000)
 
-            # Optional slots that are not shipped still 404 (no directory listing).
-            try:
-                pull("/assets/planets/jungle.png")
-                self.fail("optional jungle sprite should 404 until Andy adds it")
-            except urllib.error.HTTPError as exc:
-                self.assertEqual(exc.code, 404)
+            # Phase 2 art and modules are on the allowlist.
+            for path in (
+                "/assets/planets/jungle.png",
+                "/ec2/assets/fx/beam-friendly.png",
+                "/ec2/js/battle.js",
+                "/ec2/js/diplomacy.js",
+            ):
+                status, ctype, body = pull(path)
+                self.assertEqual(status, 200, msg=path)
+                self.assertGreater(len(body), 100, msg=path)
 
             payload = json.dumps({
                 "empire_name": "Smoke",
@@ -87,6 +91,7 @@ class SmokeTest(DataTest):
                 self.assertEqual(res.status, 201)
             self.assertEqual(created["empire"]["name"], "Smoke")
             self.assertEqual(created["year"], 3000)
+            self.assertEqual(created.get("phase"), 2)
 
             with urllib.request.urlopen(base + "/api/game", timeout=10) as res:
                 state = json.loads(res.read().decode())

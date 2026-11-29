@@ -27,6 +27,8 @@ STATIC_EXACT = {
     "/js/map.js",
     "/js/panel.js",
     "/js/report.js",
+    "/js/diplomacy.js",
+    "/js/battle.js",
 }
 ASSET_PREFIX = "/assets/"
 ASSET_EXTS = {".png", ".webp", ".svg", ".jpg", ".jpeg", ".gif"}
@@ -402,6 +404,105 @@ def handle_api(app: App, method: str, route: str, body: dict) -> tuple[dict, int
         with app.lock:
             result = app.session().name_world(body.get("x"), body.get("y"), body.get("name"))
             return result, 200
+
+    if route in ("/game/fleet/load", "/game/load") and method == "POST":
+        with app.lock:
+            result = app.session().load_armies(
+                body.get("fleet") if body.get("fleet") is not None else body.get("number"),
+                body.get("count") if "count" in body else body.get("armies"),
+            )
+            return result, 200
+
+    if route in ("/game/fleet/unload", "/game/unload") and method == "POST":
+        with app.lock:
+            result = app.session().unload_armies(
+                body.get("fleet") if body.get("fleet") is not None else body.get("number"),
+                body.get("count") if "count" in body else body.get("armies"),
+            )
+            return result, 200
+
+    if route in ("/game/fleet/merge", "/game/merge") and method == "POST":
+        with app.lock:
+            result = app.session().merge_fleets(
+                body.get("source") if body.get("source") is not None else body.get("from") or body.get("fleet"),
+                body.get("host") if body.get("host") is not None else body.get("into") or body.get("to"),
+            )
+            return result, 200
+
+    if route in ("/game/fleet/split", "/game/split") and method == "POST":
+        with app.lock:
+            result = app.session().split_fleet(
+                body.get("fleet") if body.get("fleet") is not None else body.get("number") or body.get("source"),
+                body.get("ships") or {},
+            )
+            return result, 200
+
+    if route in ("/game/fleet/transfer", "/game/transfer") and method == "POST":
+        with app.lock:
+            result = app.session().transfer_ships(
+                body.get("source") if body.get("source") is not None else body.get("from") or body.get("fleet"),
+                body.get("host") if body.get("host") is not None else body.get("into") or body.get("to"),
+                body.get("ships") or {},
+            )
+            return result, 200
+
+    if route in ("/game/fleet/speed", "/game/speed") and method == "POST":
+        with app.lock:
+            result = app.session().set_speed(
+                body.get("fleet") if body.get("fleet") is not None else body.get("number"),
+                body.get("speed"),
+            )
+            return result, 200
+
+    if route in ("/game/starbase/order", "/game/base/order") and method == "POST":
+        with app.lock:
+            sess = app.session()
+            number = body.get("starbase") if body.get("starbase") is not None else body.get("number") or body.get("base")
+            if body.get("halt") or body.get("mission") in ("halt", "cancel", "none", 0):
+                return sess.halt_starbase(number), 200
+            result = sess.order_starbase(number, body.get("x"), body.get("y"))
+            return result, 200
+
+    if route in ("/game/starbase/halt", "/game/base/halt") and method == "POST":
+        with app.lock:
+            number = body.get("starbase") if body.get("starbase") is not None else body.get("number") or body.get("base")
+            return app.session().halt_starbase(number), 200
+
+    if route in ("/game/diplomacy", "/game/intel") and method in ("GET", "HEAD"):
+        with app.lock:
+            return app.session().diplomacy(), 200
+
+    if route in ("/game/diplomacy/enemy", "/game/enemy") and method == "POST":
+        with app.lock:
+            flag = body.get("enemy") if "enemy" in body else body.get("is_enemy", True)
+            if isinstance(flag, str):
+                flag = flag.strip().lower() not in ("0", "false", "no", "neutral", "off")
+            result = app.session().set_enemy(
+                body.get("empire") if body.get("empire") is not None else body.get("id"),
+                bool(flag),
+            )
+            return result, 200
+
+    if route in ("/game/mail/send", "/game/message") and method == "POST":
+        with app.lock:
+            result = app.session().send_message(
+                body.get("to") if body.get("to") is not None else body.get("empire"),
+                body.get("text") if body.get("text") is not None else body.get("body") or body.get("message"),
+            )
+            return result, 200
+
+    if route in ("/game/mail/read",) and method == "POST":
+        with app.lock:
+            return app.session().mark_mail_read(body.get("ids") if "ids" in body else body.get("id")), 200
+
+    if route in ("/game/battles",) and method in ("GET", "HEAD"):
+        with app.lock:
+            return {"battles": app.session().battles()}, 200
+
+    if route.startswith("/game/battles/") and method in ("GET", "HEAD"):
+        with app.lock:
+            battle_id = route.rsplit("/", 1)[-1]
+            return app.session().battle(battle_id), 200
 
     if route in ("/game/end-turn", "/game/turn") and method == "POST":
         with app.lock:

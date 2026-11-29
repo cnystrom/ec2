@@ -1,20 +1,23 @@
 import * as api from "./api.js";
 
 export class TurnReport {
-  constructor({ root, body, onJump, onRefresh, onToast }) {
+  constructor({ root, body, onJump, onRefresh, onToast, onWatch }) {
     this.root = root;
     this.body = body;
     this.onJump = onJump;
     this.onRefresh = onRefresh;
     this.onToast = onToast;
+    this.onWatch = onWatch;
     this.items = [];
     this.unnamed = [];
+    this.battles = [];
     this.body.addEventListener("click", (e) => this._onClick(e));
   }
 
-  open(items, unnamed = []) {
+  open(items, unnamed = [], battles = null) {
     this.items = items || [];
     this.unnamed = unnamed || [];
+    if (battles) this.battles = battles;
     this.render();
     this.root.hidden = false;
   }
@@ -25,7 +28,7 @@ export class TurnReport {
 
   toggle(items, unnamed) {
     if (!this.root.hidden) this.close();
-    else this.open(items ?? this.items, unnamed ?? this.unnamed);
+    else this.open(items ?? this.items, unnamed ?? this.unnamed, this.battles);
   }
 
   render() {
@@ -49,15 +52,35 @@ export class TurnReport {
     if (!this.items?.length && !this.unnamed?.length) {
       parts.push(`<p class="muted">No turn reports yet. End a turn to see scout findings, arrivals, battles and new colonies.</p>`);
     }
+    const watchable = new Set(["combat", "bombard", "invasion", "battle"]);
+    const recent = (this.battles || []).slice().reverse().slice(0, 12);
+    if (recent.length) {
+      const btns = recent.map((b) => {
+        const sec = b.sector || {};
+        const label = `${(b.kind || "battle")} · Year ${b.year} · (${sec.x},${sec.y}) · ${b.outcome_label || b.outcome || ""}`;
+        return `<button type="button" class="btn slim" data-watch="${esc(b.id)}">${esc(label)}</button>`;
+      }).join(" ");
+      parts.push(`
+        <article class="report-card combat">
+          <div class="kind">Recent Battles</div>
+          <div class="row" style="flex-wrap:wrap;gap:8px">${btns}</div>
+        </article>`);
+    }
     for (const r of this.items || []) {
       const jumps = (r.sectors || []).map((s) =>
         `<button type="button" class="btn slim" data-jump="${s.x},${s.y}">Jump to (${s.x},${s.y})</button>`
       ).join(" ");
+      const watch = r.battle_id || (watchable.has(r.kind_name) && recent.find((b) =>
+        (b.year === r.year) && (r.sectors || []).some((s) => s.x === b.sector?.x && s.y === b.sector?.y)
+      )?.id);
+      const watchBtn = watch
+        ? `<button type="button" class="btn primary slim" data-watch="${esc(watch)}">Watch Battle</button>`
+        : "";
       parts.push(`
         <article class="report-card ${esc(r.kind_name)}">
           <div class="kind">${esc(r.kind_name)} · Year ${r.year}</div>
           <p>${esc((r.lines || []).join("\n"))}</p>
-          ${jumps ? `<div class="row">${jumps}</div>` : ""}
+          ${(jumps || watchBtn) ? `<div class="row">${jumps} ${watchBtn}</div>` : ""}
         </article>`);
     }
     this.body.innerHTML = parts.join("");
@@ -69,6 +92,10 @@ export class TurnReport {
       const [x, y] = jump.dataset.jump.split(",").map(Number);
       this.onJump(x, y);
       return;
+    }
+    const watch = e.target.closest("[data-watch]");
+    if (watch) {
+      this.onWatch?.(watch.dataset.watch);
     }
   }
 

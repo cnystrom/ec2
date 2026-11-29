@@ -55,3 +55,18 @@ export const cancelOrder = (fleet) => post("/game/fleet/cancel", { fleet });
 export const eta = (body) => post("/game/eta", body);
 export const nameWorld = (x, y, name) => post("/game/name-world", { x, y, name });
 export const endTurn = (seed) => post("/game/end-turn", seed != null ? { seed } : {});
+
+export const loadArmies = (fleet, count) => post("/game/fleet/load", { fleet, count });
+export const unloadArmies = (fleet, count) => post("/game/fleet/unload", { fleet, count });
+export const mergeFleets = (source, host) => post("/game/fleet/merge", { source, host });
+export const splitFleet = (fleet, ships) => post("/game/fleet/split", { fleet, ships });
+export const transferShips = (source, host, ships) => post("/game/fleet/transfer", { source, host, ships });
+export const setSpeed = (fleet, speed) => post("/game/fleet/speed", { fleet, speed });
+export const orderStarbase = (number, x, y) => post("/game/starbase/order", { number, x, y });
+export const haltStarbase = (number) => post("/game/starbase/halt", { number });
+export const diplomacy = () => get("/game/diplomacy");
+export const setEnemy = (empire, enemy) => post("/game/diplomacy/enemy", { empire, enemy });
+export const sendMail = (to, text) => post("/game/mail/send", { to, text });
+export const readMail = (ids) => post("/game/mail/read", { ids });
+export const battles = () => get("/game/battles");
+export const battle = (id) => get(`/game/battles/${encodeURIComponent(id)}`);
