@@ -10,14 +10,14 @@ from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
 
+from . import auth, paths
+from .engine import EngineError, GameSession, _clean_name, DIFFICULTIES, assign_ai_empire_names
+
 from estcon.state import GRID
 from estcon import config as ec_config
 from estcon import dropin
 from estcon import state
 from estcon.state import fill_intel
-
-from . import auth, paths
-from .engine import EngineError, GameSession, _clean_name, DIFFICULTIES
 
 SOLO_ID = paths.SOLO_ID
 MAX_GAMES = paths.MAX_GAMES
@@ -429,9 +429,10 @@ def start_game(root, game_id: str, seat: int) -> dict:
         else:
             pl.active = 0
     dropin.computerize(g)
+    used = [rec["empire_name"] for rec in humans.values() if rec.get("empire_name")]
+    assign_ai_empire_names(g.players, used_names=used, seed=seed)
     for e, rogue in enumerate(g.players, 1):
         if rogue.active == dropin.ROGUE:
-            rogue.name = f"Rogues #{e}"
             rec = _seat_record(lobby, e)
             rec["claimed"] = False
             rec["rogue"] = True

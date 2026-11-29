@@ -511,7 +511,7 @@ export class BattleReplay {
     const dCount = countShips(aliveRoster(this.ships.defender), d.ships_after && this.shownOutcome ? d.ships_after : null);
     this.hud.innerHTML = `
       <div class="side left">
-        ${emblemHTML(this.assets, a.emblem, a.empire_id, true)}
+        ${emblemHTML(this.assets, a.emblem, a.empire_id, a.empire_name, true)}
         <div>
           <div class="who">${esc(a.empire_name || "Attacker")}</div>
           <div class="meta">ROE ${a.roe ?? "—"} ${mixedBadge(a)} · ${shipSummary(aCount)}</div>
@@ -523,7 +523,7 @@ export class BattleReplay {
           <div class="who">${esc(d.empire_name || "Defender")}</div>
           <div class="meta">ROE ${d.roe ?? "—"} ${mixedBadge(d)} · ${shipSummary(dCount)}</div>
         </div>
-        ${emblemHTML(this.assets, d.emblem, d.empire_id, false)}
+        ${emblemHTML(this.assets, d.emblem, d.empire_id, d.empire_name, false)}
       </div>`;
   }
 }
@@ -633,8 +633,8 @@ function mixedBadge(side) {
   return "";
 }
 
-function emblemHTML(assets, key, emp, left) {
-  const slot = key || emblemKeyForEmpire(emp, emp === 1);
+function emblemHTML(assets, key, emp, name, left) {
+  const slot = key || emblemKeyForEmpire(emp, emp === 1, name);
   const src = `./assets/emblems/${slot}-128.png`;
   return `<img class="emblem" src="${src}" alt="" width="36" height="36" onerror="this.style.display='none'">`;
 }

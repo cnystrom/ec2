@@ -59,7 +59,7 @@ export class DiplomacyPanel {
     let main = "";
     if (this.tab === "standings") {
       const rows = standings.map((s) => {
-        const emblem = s.emblem || emblemKeyForEmpire(s.id, s.yours);
+        const emblem = s.emblem || emblemKeyForEmpire(s.id, s.yours, s.name);
         const rel = s.yours ? "—" : (s.relation === "enemy"
           ? `<span class="rel enemy">Enemy</span>`
           : `<span class="rel neutral">Neutral</span>`);

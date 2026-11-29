@@ -24,7 +24,10 @@ class NewGameTests(DataTest):
         self.assertEqual((home.x, home.y), (4, 11))
         names = [p.name for p in sess.g.players]
         self.assertEqual(names[0], "Crayon Empire")
-        self.assertTrue(all(n.startswith("Rogues #") for n in names[1:]))
+        from ec2.engine import AI_EMPIRE_NAMES
+        self.assertTrue(all(n in AI_EMPIRE_NAMES for n in names[1:]))
+        self.assertEqual(len(set(names)), 4)
+        self.assertTrue(all(not n.startswith("Rogues") for n in names[1:]))
         self.assertEqual(len(sess.g.fleets_of(1)), 4)
         view = sess.view()
         self.assertEqual(view["year"], 3000)

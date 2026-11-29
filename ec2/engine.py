@@ -12,6 +12,14 @@ from pathlib import Path
 from typing import Any
 
 from . import paths
+from .empires import (
+    AI_EMPIRE_NAMES,
+    FACTION_EMBLEMS,
+    NAMED_EMBLEMS,
+    assign_ai_empire_names,
+    emblem_key,
+    pick_ai_empire_names,
+)
 
 paths.ensure_estcon()
 
@@ -71,16 +79,6 @@ ROE_LABELS = {
     9: "Fight even when outgunned 3:1",
     10: "Always fight",
 }
-
-FACTION_EMBLEMS = ("rogue", "stellar-concord", "iron-syndicate", "enemy")
-
-
-def emblem_key(emp: int, yours: bool = False) -> str:
-    """Stable heraldry slot for an empire id (player is always empire 1)."""
-    if yours or int(emp or 0) == PLAYER_EMPIRE:
-        return "player"
-    return FACTION_EMBLEMS[(int(emp) - 2) % len(FACTION_EMBLEMS)]
-
 
 SECTOR_RE = re.compile(r"\((\d+),(\d+)\)")
 XY_RE = re.compile(r"X\s*=\s*(\d+)\s*,\s*Y\s*=\s*(\d+)", re.I)
@@ -283,11 +281,10 @@ class GameSession:
         fill_intel(g, it, hp, full=True, year=g.year)
         it.name = homeworld_name
 
-        # Remaining empires become computer-run Rogues (same as ECMAINT /C).
+        # Remaining empires become computer-run Rogues (same as ECMAINT /C),
+        # each named from the shared sci-fi empire pool.
         dropin.computerize(g)
-        for e, rogue in enumerate(g.players, 1):
-            if e != PLAYER_EMPIRE and rogue.active == dropin.ROGUE:
-                rogue.name = f"Rogues #{e}"
+        assign_ai_empire_names(g.players, used_names=[empire_name], seed=seed)
 
         g.save()
         ec_config.save(str(game_path), difficulty=difficulty, mode="classic")
@@ -1141,7 +1138,7 @@ class GameSession:
                 "yours": e == self.emp,
                 "rogue": pl.active == dropin.ROGUE,
                 "active": bool(pl.active),
-                "emblem": emblem_key(e, yours=(e == self.emp)),
+                "emblem": emblem_key(e, yours=(e == self.emp), name=pl.name),
             })
         inbox = self.mail_inbox()
         unread = sum(1 for m in inbox if m["unread"])
@@ -1290,7 +1287,7 @@ class GameSession:
                     "you" if e == self.emp else
                     ("enemy" if pl.enemy(e) else "neutral")
                 ),
-                "emblem": emblem_key(e, yours=(e == self.emp)),
+                "emblem": emblem_key(e, yours=(e == self.emp), name=other.name),
             })
 
         reports = attach_battle_ids(self.reports(), stored_battles)

@@ -11,8 +11,36 @@ export const PLANET_KEYS = [
 export const EMBLEM_KEYS = ["player", "rogue", "enemy", "fleet", "stellar-concord", "iron-syndicate"];
 export const FX_KEYS = ["beam-friendly", "beam-hostile", "explosion", "shield-impact", "warp-arrival"];
 export const FACTION_EMBLEMS = ["rogue", "stellar-concord", "iron-syndicate", "enemy"];
-export function emblemKeyForEmpire(emp, yours = false) {
+export const AI_EMPIRE_NAMES = [
+  "Esterian Hegemony", "Stellar Concord", "Iron Syndicate", "Valkyrie Directorate",
+  "Orion Dominion", "Cygnus Collective", "Draconis Imperium", "Aurelian League",
+  "Vega Freeholds", "Solari Covenant", "Kestrel Armada", "Nebula Consortium",
+  "Hyperion Ascendancy", "Centauri Republic", "Obsidian Compact", "Altair Sovereign",
+  "Polaris Federation", "Helios Combine", "Taurus Vanguard", "Lyra Star Empire",
+];
+export const NAMED_EMBLEMS = {
+  "esterian hegemony": "enemy",
+  "stellar concord": "stellar-concord",
+  "iron syndicate": "iron-syndicate",
+};
+function iiVariant(base) {
+  return `${base.slice(0, 17).replace(/\s+$/, "")} II`;
+}
+function canonicalEmpireName(name) {
+  const text = String(name || "").trim().replace(/\s+/g, " ");
+  if (!text) return "";
+  const lower = text.toLowerCase();
+  for (const base of AI_EMPIRE_NAMES) {
+    if (lower === base.toLowerCase() || lower === iiVariant(base).toLowerCase()) return base;
+  }
+  return text.replace(/\s+ii$/i, "").trim() || text;
+}
+export function emblemKeyForEmpire(emp, yours = false, name = "") {
   if (yours || Number(emp) === 1) return "player";
+  const key = canonicalEmpireName(name).toLowerCase();
+  if (NAMED_EMBLEMS[key]) return NAMED_EMBLEMS[key];
+  const idx = AI_EMPIRE_NAMES.findIndex((n) => n.toLowerCase() === key);
+  if (idx >= 0) return FACTION_EMBLEMS[idx % FACTION_EMBLEMS.length];
   const i = Math.max(0, Number(emp) - 2);
   return FACTION_EMBLEMS[i % FACTION_EMBLEMS.length];
 }
@@ -282,8 +310,8 @@ export class AssetLibrary {
     return this.images[key] || null;
   }
 
-  emblemKey(emp, yours = false) {
-    return emblemKeyForEmpire(emp, yours);
+  emblemKey(emp, yours = false, name = "") {
+    return emblemKeyForEmpire(emp, yours, name);
   }
 
   planetStyle(planet) {

@@ -17,6 +17,8 @@ from estcon import maint
 from estcon import rules as R
 from estcon.formats import BB, CA, DD, ET, SB, SC, TT
 
+from .empires import emblem_key
+
 
 def unit_key(u: int) -> str:
     return {
@@ -80,24 +82,20 @@ def _empire_name(g, emp: int) -> str:
     return g.player(emp).name
 
 
-FACTION_EMBLEMS = ("rogue", "stellar-concord", "iron-syndicate", "enemy")
-
-
-def _emblem(emp: int) -> str:
-    if emp == PLAYER_EMPIRE:
-        return "player"
+def _emblem(emp: int, name: str | None = None) -> str:
     if not emp:
         return "enemy"
-    return FACTION_EMBLEMS[(int(emp) - 2) % len(FACTION_EMBLEMS)]
+    return emblem_key(emp, yours=False, name=name)
 
 
 def _side(g, emp: int, *, fleet=None, base=None, ships=None, roe=None, loaded=0) -> dict:
     ships = dict(ships or (fleet.ships() if fleet is not None else {}))
     info = mixed_info(ships)
+    emp_name = _empire_name(g, emp) if emp else "Unknown"
     return {
         "empire_id": int(emp or 0),
-        "empire_name": _empire_name(g, emp) if emp else "Unknown",
-        "emblem": _emblem(emp) if emp else "enemy",
+        "empire_name": emp_name,
+        "emblem": _emblem(emp, emp_name if emp else None),
         "fleet": int(fleet.number) if fleet is not None else None,
         "starbase": int(base.number) if base is not None else None,
         "roe": int(roe) if roe is not None else (int(fleet.roe) if fleet is not None else None),
