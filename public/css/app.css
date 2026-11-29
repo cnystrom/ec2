@@ -1,19 +1,19 @@
 :root {
-  --bg: #05070d;
-  --bg-2: #0a1020;
-  --panel: rgba(7, 12, 24, 0.86);
-  --panel-solid: #0c1426;
-  --line: rgba(110, 231, 255, 0.28);
-  --line-strong: rgba(110, 231, 255, 0.55);
-  --cyan: #6ee7ff;
-  --cyan-dim: #2a7d92;
-  --amber: #ffc857;
+  --bg: #050814;
+  --bg-2: #0C1528;
+  --panel: rgba(19, 26, 40, 0.92);
+  --panel-solid: #131A28;
+  --line: #263246;
+  --line-strong: rgba(56, 232, 255, 0.55);
+  --cyan: #38E8FF;
+  --cyan-dim: #1a7d8c;
+  --amber: #FFB347;
   --emerald: #4ade80;
-  --rose: #fb7185;
+  --rose: #FF3B4E;
   --violet: #c4b5fd;
-  --text: #e8eef8;
-  --muted: #8b9bb4;
-  --danger: #fb7185;
+  --text: #E6EEF8;
+  --muted: #8A9BB4;
+  --danger: #FF3B4E;
   --shadow: 0 18px 50px rgba(0, 0, 0, 0.45);
   --radius: 16px;
   --hud-h: 64px;
@@ -23,7 +23,8 @@
 }
 
 * { box-sizing: border-box; }
-html, body { height: 100%; margin: 0; background: var(--bg); color: var(--text); }
+html { color-scheme: dark; }
+html, body { height: 100%; height: 100dvh; margin: 0; background: var(--bg); color: var(--text); }
 body {
   font-family: var(--font-ui);
   font-size: 15px;
@@ -82,7 +83,8 @@ h3 { font-size: 0.92rem; color: var(--amber); }
 
 .stage { flex: 1; display: flex; min-height: 0; position: relative; }
 .map-wrap { flex: 1; position: relative; background: #04060c; overflow: hidden; }
-#starmap { width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; }
+#starmap, #battle-canvas { touch-action: none; }
+#starmap { width: 100%; height: 100%; display: block; cursor: grab; }
 #starmap.dragging { cursor: grabbing; }
 #starmap.targeting { cursor: crosshair; }
 
@@ -202,7 +204,13 @@ input, select {
   letter-spacing: 0;
   font-size: 0.95rem;
 }
-input:focus, select:focus { outline: none; border-color: var(--cyan); box-shadow: 0 0 0 3px rgba(110,231,255,0.15); }
+input:focus, select:focus, textarea:focus, button:focus { outline: none; }
+:focus-visible {
+  outline: 2px solid var(--cyan);
+  outline-offset: 2px;
+  border-color: var(--cyan);
+  box-shadow: 0 0 0 3px rgba(56,232,255,0.18);
+}
 input[type="range"] { padding: 0; accent-color: var(--cyan); width: 100%; }
 
 .build-list { display: flex; flex-direction: column; gap: 6px; }
@@ -302,12 +310,22 @@ input[type="range"] { padding: 0; accent-color: var(--cyan); width: 100%; }
 @media (max-width: 880px) {
   :root { --hud-h: auto; }
   .hud { flex-wrap: wrap; height: auto; padding: 8px 10px; gap: 8px; }
+  .hud-brand { min-width: 0; }
   .hud-status { order: 3; width: 100%; justify-content: space-between; gap: 8px; }
+  .hud-actions { flex-wrap: wrap; width: 100%; }
   .stage { flex-direction: column; }
   .drawer { width: 100%; height: 42%; border-left: 0; border-top: 1px solid var(--line); }
   .report-drawer { right: 0; max-height: 50%; }
   .minimap { width: 110px; height: 110px; right: 10px; bottom: 58px; }
   .map-controls { bottom: 10px; left: 10px; }
+  input, select, textarea { font-size: 16px; }
+  .btn, .icon-btn, .hud-actions button, .map-controls button,
+  .stepper button, .seat-chip, .start-tabs button, .lobby-card button {
+    min-height: 44px; min-width: 44px;
+  }
+  .target-banner { max-width: calc(100vw - 24px); overflow-wrap: anywhere; }
+  #app.sheet-open #drawer { display: none; }
+  table.standings { display: block; overflow-x: auto; }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -420,3 +438,110 @@ table.standings img { width: 28px; height: 28px; object-fit: contain; vertical-a
   table.standings { font-size: 0.8rem; }
   .diplomacy-drawer, .report-drawer { right: 0; max-height: 55%; }
 }
+
+
+/* ---- Phase 3 polish (Webby POLISH-PLAN.md P0–P2) ---- */
+[hidden] { display: none !important; }
+
+#app {
+  min-height: 100%;
+  min-height: 100dvh;
+  padding-top: env(safe-area-inset-top);
+  padding-right: env(safe-area-inset-right);
+  padding-bottom: env(safe-area-inset-bottom);
+  padding-left: env(safe-area-inset-left);
+  min-width: 0;
+}
+.hud, .stage, .drawer, .report-drawer, .map-wrap, .start-card, .modal-card {
+  min-width: 0;
+}
+.product, .edition, #hud-empire, .target-banner, .lobby-card h3 {
+  overflow-wrap: anywhere;
+}
+.hud-status .val, .kv, table.standings, #hud-year, #hud-tax, #hud-worlds, #hud-mail, .qty, .ready-stat {
+  font-variant-numeric: tabular-nums;
+}
+h1, h2, .tagline, .start-hero p { text-wrap: balance; }
+
+button, .btn, .icon-btn, .map-controls button, .hud-actions .btn, .stepper button,
+.seat-chip, .start-tabs button {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.drawer, .report-drawer, .diplomacy-drawer, .start-card, .modal-card, .battle-card, .report-body, .drawer-body {
+  overscroll-behavior: contain;
+}
+
+.skip-link {
+  position: absolute;
+  left: 12px;
+  top: 12px;
+  z-index: 80;
+  transform: translateY(-200%);
+  background: var(--panel-solid);
+  color: var(--text);
+  padding: 8px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--cyan);
+}
+.skip-link:focus, .skip-link:focus-visible { transform: none; }
+
+.visually-hidden {
+  position: absolute !important;
+  width: 1px; height: 1px;
+  padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0,0,0,0);
+  white-space: nowrap; border: 0;
+}
+
+.start-tabs {
+  display: flex;
+  gap: 6px;
+  margin: 0 0 16px;
+}
+.start-tabs button {
+  flex: 1;
+  min-height: 40px;
+}
+.start-tabs button[aria-selected="true"] {
+  background: rgba(56,232,255,0.16);
+  border-color: var(--cyan);
+  color: var(--cyan);
+}
+
+.lobby-list { display: flex; flex-direction: column; gap: 10px; margin: 8px 0 16px; max-height: 40vh; overflow: auto; overscroll-behavior: contain; }
+.lobby-card {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 10px 12px;
+  background: var(--bg-2);
+}
+.lobby-head h3 { margin: 0 0 4px; text-transform: none; letter-spacing: 0; font-size: 1rem; color: var(--text); }
+.seat-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.seat-chip.claimed { border-color: var(--amber); }
+.seat-chip.open { border-color: var(--cyan); }
+.seat-chip.rogue { opacity: 0.6; }
+
+.ready-stat { color: var(--cyan); }
+#btn-mute { min-width: 44px; }
+
+.toast {
+  bottom: calc(24px + env(safe-area-inset-bottom));
+  max-width: min(92vw, 420px);
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 390px) {
+  .hud { padding: 8px; }
+  .product { font-size: 0.92rem; }
+  .start-card, .modal-card { padding: 18px 14px; width: 100%; }
+  table.standings { font-size: 0.75rem; }
+  .map-controls { gap: 6px; }
+}
+
+@media (min-width: 881px) {
+  input, select, textarea { font-size: 0.95rem; }
+}
+
+.start-title { font-family: var(--font-display); font-weight: 700; letter-spacing: 0.12em; margin: 0 0 0.4rem; text-transform: uppercase; font-size: 2.1rem; text-wrap: balance; }

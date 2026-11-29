@@ -1,13 +1,14 @@
 import * as api from "./api.js";
 
 export class TurnReport {
-  constructor({ root, body, onJump, onRefresh, onToast, onWatch }) {
+  constructor({ root, body, onJump, onRefresh, onToast, onWatch, onToggle }) {
     this.root = root;
     this.body = body;
     this.onJump = onJump;
     this.onRefresh = onRefresh;
     this.onToast = onToast;
     this.onWatch = onWatch;
+    this.onToggle = onToggle;
     this.items = [];
     this.unnamed = [];
     this.battles = [];
@@ -20,10 +21,12 @@ export class TurnReport {
     if (battles) this.battles = battles;
     this.render();
     this.root.hidden = false;
+    this.onToggle?.(true);
   }
 
   close() {
     this.root.hidden = true;
+    this.onToggle?.(false);
   }
 
   toggle(items, unnamed) {

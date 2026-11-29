@@ -145,6 +145,7 @@ export class CommandPanel {
       <hr class="divider">
       <h3>Empire tax rate</h3>
       <div class="roe-box">
+        <label for="tax-slider" class="visually-hidden">Empire tax rate</label>
         <input type="range" min="0" max="100" value="${st.empire.tax}" data-act="tax" id="tax-slider">
         <div class="roe-label"><span id="tax-val">${st.empire.tax}%</span></div>
         <p class="fineprint">Tax is empire-wide. Production grows at or below 65% (70% with a starbase) and declines above it.</p>
@@ -211,7 +212,8 @@ export class CommandPanel {
       <hr class="divider">
       <h3>Rules of engagement</h3>
       <div class="roe-box">
-        <input type="range" min="0" max="10" value="${f.roe}" data-act="fleet-roe" data-fleet="${f.number}" ${f.combat ? "" : "disabled"}>
+        <label for="fleet-roe" class="visually-hidden">Rules of engagement</label>
+        <input type="range" min="0" max="10" value="${f.roe}" data-act="fleet-roe" data-fleet="${f.number}" id="fleet-roe" ${f.combat ? "" : "disabled"}>
         <div class="roe-label" id="fleet-roe-label">${f.roe} — ${esc(f.roe_label)}</div>
         <p class="fineprint">${esc(st.catalog?.roe_note || "")}</p>
       </div>
@@ -262,11 +264,11 @@ export class CommandPanel {
     ).join("");
     const shipInputs = Object.entries(f.ships || {}).filter(([, n]) => n > 0).map(([k, n]) =>
       `<label class="chip">${n} ${esc(labelUnit(st, k, n))}
-        <input type="number" min="0" max="${k === "transport" ? (f.tt_empty || n) : n}" value="0" data-split="${k}" style="width:3.5em">
+        <input type="number" inputmode="numeric" min="0" max="${k === "transport" ? (f.tt_empty || n) : n}" value="0" data-split="${k}" style="width:3.5em" aria-label="Detach ${k}">
       </label>`
     ).join("");
     const loadedInput = (f.tt_loaded || 0) > 0
-      ? `<label class="chip">${f.tt_loaded} loaded transports <input type="number" min="0" max="${f.tt_loaded}" value="0" data-split="tt_loaded" style="width:3.5em"></label>`
+      ? `<label class="chip">${f.tt_loaded} loaded transports <input type="number" inputmode="numeric" min="0" max="${f.tt_loaded}" value="0" data-split="tt_loaded" style="width:3.5em" aria-label="Detach loaded transports"></label>`
       : "";
     return `
       <hr class="divider">

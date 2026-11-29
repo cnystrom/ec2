@@ -11,17 +11,28 @@ function baseDir() {
 export const BASE = baseDir();
 export const API = `${BASE}api`;
 
+let activeGame = null; // multiplayer game id, or null for solo
+export function setActiveGame(id) { activeGame = id || null; }
+export function getActiveGame() { return activeGame; }
+export function gameRoute(route) {
+  if (activeGame && route.startsWith("/game")) {
+    return `/lobbies/${encodeURIComponent(activeGame)}${route}`;
+  }
+  return route;
+}
+
 async function request(method, route, body) {
   const opts = {
     method,
     headers: { Accept: "application/json" },
     cache: "no-store",
+    credentials: "same-origin",
   };
   if (body !== undefined) {
     opts.headers["Content-Type"] = "application/json";
     opts.body = JSON.stringify(body);
   }
-  const res = await fetch(`${API}${route}`, opts);
+  const res = await fetch(`${API}${gameRoute(route)}`, opts);
   let data = null;
   const text = await res.text();
   if (text) {
@@ -70,3 +81,13 @@ export const sendMail = (to, text) => post("/game/mail/send", { to, text });
 export const readMail = (ids) => post("/game/mail/read", { ids });
 export const battles = () => get("/game/battles");
 export const battle = (id) => get(`/game/battles/${encodeURIComponent(id)}`);
+
+export const listLobbies = () => get("/lobbies");
+export const createLobby = (body) => post("/lobbies", body);
+export const getLobby = (id) => get(`/lobbies/${encodeURIComponent(id)}`);
+export const joinLobby = (body) => post(`/lobbies/${encodeURIComponent(body.game_id)}/join`, body);
+export const loginLobby = (body) => post(`/lobbies/${encodeURIComponent(body.game_id)}/login`, body);
+export const logoutLobby = (id) => post(`/lobbies/${encodeURIComponent(id)}/logout`, {});
+export const startLobby = (id) => post(`/lobbies/${encodeURIComponent(id)}/start`, {});
+export const readyUp = (id, ready = true) => post(`/lobbies/${encodeURIComponent(id)}/${ready ? "ready" : "unready"}`, { ready });
+export const runTurn = (id, force = true) => post(`/lobbies/${encodeURIComponent(id)}/run-turn`, { force });

@@ -74,6 +74,18 @@ class SmokeTest(DataTest):
                 self.assertEqual(status, 200, msg=path)
                 self.assertGreater(len(body), 100, msg=path)
 
+            # Phase 3 audio + lobby modules, including under /ec2/.
+            for path in ("/js/audio.js", "/ec2/js/audio.js", "/js/lobby.js", "/ec2/js/lobby.js"):
+                status, ctype, body = pull(path)
+                self.assertEqual(status, 200, msg=path)
+                self.assertGreater(len(body), 100, msg=path)
+                self.assertIn("javascript", ctype)
+
+            # CSS polish shipped (Webby P0 hidden override + color-scheme).
+            css = pull("/css/app.css")[2].decode()
+            self.assertIn("[hidden]", css)
+            self.assertIn("color-scheme: dark", css)
+
             payload = json.dumps({
                 "empire_name": "Smoke",
                 "homeworld_name": "Hearth",
@@ -91,7 +103,7 @@ class SmokeTest(DataTest):
                 self.assertEqual(res.status, 201)
             self.assertEqual(created["empire"]["name"], "Smoke")
             self.assertEqual(created["year"], 3000)
-            self.assertEqual(created.get("phase"), 2)
+            self.assertEqual(created.get("phase"), 3)
 
             with urllib.request.urlopen(base + "/api/game", timeout=10) as res:
                 state = json.loads(res.read().decode())

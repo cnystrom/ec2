@@ -3,7 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#070b16">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#050814">
   <title>Esterian Conquest 2</title>
   <link rel="icon" href="./favicon.svg" type="image/svg+xml">
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -12,13 +13,15 @@
   <link rel="stylesheet" href="./css/app.css">
 </head>
 <body>
+  <a class="skip-link" href="#starmap">Skip to star map</a>
   <div id="app" class="boot">
+    <h1 class="visually-hidden">Esterian Conquest 2</h1>
     <header id="hud" class="hud">
       <div class="hud-brand">
         <span class="mark" aria-hidden="true"></span>
         <div>
           <div class="product">Esterian Conquest</div>
-          <div class="edition">EC2 · Phase 2</div>
+          <div class="edition">EC2 · Phase 3</div>
         </div>
       </div>
       <div class="hud-status">
@@ -44,9 +47,16 @@
         </div>
       </div>
       <div class="hud-actions">
-        <button type="button" id="btn-diplomacy" class="btn ghost">Diplomacy &amp; Intel <span id="mail-badge" class="badge" hidden></span></button>
-        <button type="button" id="btn-reports" class="btn ghost">Turn Report</button>
+        <div class="stat ready-stat" id="ready-wrap" hidden>
+          <span class="lbl">Ready</span>
+          <span id="hud-ready" class="val cyan">—</span>
+        </div>
+        <button type="button" id="btn-ready" class="btn ghost" hidden>Ready Up</button>
+        <button type="button" id="btn-run-turn" class="btn ghost" hidden>Run Turn Now</button>
+        <button type="button" id="btn-diplomacy" class="btn ghost" aria-expanded="false" aria-controls="diplomacy-drawer">Diplomacy &amp; Intel <span id="mail-badge" class="badge" hidden></span></button>
+        <button type="button" id="btn-reports" class="btn ghost" aria-expanded="false" aria-controls="report-drawer">Turn Report</button>
         <button type="button" id="btn-end-turn" class="btn primary">End Turn</button>
+        <button type="button" id="btn-mute" class="btn ghost" aria-pressed="false" aria-label="Mute sound">Mute</button>
       </div>
     </header>
 
@@ -55,9 +65,9 @@
         <canvas id="starmap" tabindex="0" aria-label="Galaxy star map"></canvas>
         <div id="tooltip" class="tooltip" hidden></div>
         <div class="map-controls" id="map-controls">
-          <button type="button" id="btn-zoom-in" class="icon-btn" title="Zoom in">+</button>
-          <button type="button" id="btn-zoom-out" class="icon-btn" title="Zoom out">−</button>
-          <button type="button" id="btn-center-home" class="btn slim" title="Center on your homeworld">Center Homeworld</button>
+          <button type="button" id="btn-zoom-in" class="icon-btn" title="Zoom in" aria-label="Zoom in">+</button>
+          <button type="button" id="btn-zoom-out" class="icon-btn" title="Zoom out" aria-label="Zoom out">−</button>
+          <button type="button" id="btn-center-home" class="btn slim" title="Center on your homeworld" aria-label="Center on your homeworld">Center Homeworld</button>
         </div>
         <canvas id="minimap" class="minimap" width="180" height="180" aria-label="Galaxy minimap"></canvas>
         <div id="target-banner" class="target-banner" hidden></div>
@@ -73,7 +83,7 @@
     <section id="report-drawer" class="report-drawer" hidden>
       <header class="report-head">
         <h2>Turn Report</h2>
-        <button type="button" id="btn-close-report" class="icon-btn" title="Close">×</button>
+        <button type="button" id="btn-close-report" class="icon-btn" title="Close" aria-label="Close turn report">×</button>
       </header>
       <div id="report-body" class="report-body"></div>
     </section>
@@ -81,7 +91,7 @@
     <section id="diplomacy-drawer" class="report-drawer diplomacy-drawer" hidden>
       <header class="report-head">
         <h2>Diplomacy &amp; Intel</h2>
-        <button type="button" id="btn-close-diplomacy" class="icon-btn" title="Close">×</button>
+        <button type="button" id="btn-close-diplomacy" class="icon-btn" title="Close" aria-label="Close diplomacy">×</button>
       </header>
       <div id="diplomacy-body" class="report-body"></div>
     </section>
@@ -94,20 +104,25 @@
     <div class="start-card panel">
       <div class="start-hero">
         <span class="mark lg" aria-hidden="true"></span>
-        <h1>Esterian Conquest 2</h1>
+        <p class="start-title">Esterian Conquest 2</p>
         <p class="tagline">A modern command deck for the classic conquest of the stars.</p>
       </div>
+      <div class="start-tabs" role="tablist" aria-label="Play mode">
+        <button type="button" role="tab" id="tab-solo" aria-selected="true" aria-controls="solo-pane">Solo</button>
+        <button type="button" role="tab" id="tab-multi" aria-selected="false" aria-controls="multi-pane">Multiplayer</button>
+      </div>
+      <div id="solo-pane" role="tabpanel" aria-labelledby="tab-solo">
       <div id="continue-wrap" hidden>
         <button type="button" id="btn-continue" class="btn primary wide">Continue Campaign</button>
         <p id="continue-meta" class="muted center"></p>
       </div>
       <form id="new-game-form" class="stack">
         <h2>New Solo Campaign</h2>
-        <label>Empire name
-          <input name="empire_name" maxlength="20" required placeholder="Crayon Empire" autocomplete="off">
+        <label for="solo-empire">Empire name
+          <input id="solo-empire" name="empire_name" maxlength="20" required placeholder="Crayon Empire" autocomplete="off" spellcheck="false">
         </label>
-        <label>Homeworld name
-          <input name="homeworld_name" maxlength="20" placeholder="Homeworld" autocomplete="off">
+        <label for="solo-home">Homeworld name
+          <input id="solo-home" name="homeworld_name" maxlength="20" placeholder="Homeworld" autocomplete="off" spellcheck="false">
         </label>
         <label>Galaxy
           <select name="players">
@@ -125,12 +140,16 @@
             <option value="hard">Hard</option>
           </select>
         </label>
-        <label>Seed <span class="optional">(optional)</span>
-          <input name="seed" inputmode="numeric" placeholder="Leave blank for a random galaxy" autocomplete="off">
+        <label for="solo-seed">Seed <span class="optional">(optional)</span>
+          <input id="solo-seed" name="seed" inputmode="numeric" placeholder="Leave blank for a random galaxy" autocomplete="off" spellcheck="false">
         </label>
         <button type="submit" class="btn primary wide" id="btn-new-game">Launch New Game</button>
         <p class="fineprint">Solo instant-turn versus computer Rogues, using the real Esterian Conquest rules engine. Nothing is sent off this machine.</p>
       </form>
+      </div>
+      <div id="multi-pane" role="tabpanel" aria-labelledby="tab-multi" hidden>
+        <div id="lobby-root"></div>
+      </div>
     </div>
   </div>
 
@@ -138,7 +157,7 @@
     <div class="modal-card panel" id="modal-card"></div>
   </div>
 
-  <div id="toast" class="toast" hidden></div>
+  <div id="toast" class="toast" hidden role="status" aria-live="polite" aria-atomic="true"></div>
 
   <script type="module" src="./js/main.js"></script>
 </body>

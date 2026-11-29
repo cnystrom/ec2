@@ -1,10 +1,11 @@
-# Esterian Conquest 2 (EC2) — Phase 2
+# Esterian Conquest 2 (EC2) — Phase 3
 
 A modern, web-playable command deck for **Esterian Conquest**, running the
-**real EC 2.2 rules and turn-resolution engine** (`estcon`). It is a solo
-instant-turn game versus computer Rogues: an interactive star map, planet
-and fleet command panels, full EC1 fleet and ground orders, diplomacy and
-inter-empire mail, and an animated 2D tactical battle replay.
+**real EC 2.2 rules and turn-resolution engine** (`estcon`). Solo instant-turn
+and multiplayer lobbies share the same rules engine: an interactive star map,
+planet and fleet command panels, full EC1 fleet and ground orders, diplomacy
+and inter-empire mail, animated 2D battle replay, synthesized sci-fi audio,
+and Ready-Up or Daily-Turn multiplayer.
 
 This is a local build. It is not on GitHub yet and is not deployed to
 olenska. The intended public path is `https://esterian-conquest.org/ec2/`.
@@ -36,6 +37,7 @@ Environment variables:
 | `EC2_DATA_DIR` | Where the solo game is saved (default: `./.data/`, gitignored) |
 | `EC2_ESTCON_PATH` | Path to the EC1 `estcon` package root |
 | `EC2_HOST` / `EC2_PORT` | Bind address (default `127.0.0.1:8080`) |
+| `EC2_SCRYPT_N` | scrypt N for seat PIN hashing (power of two; tests use `1024`) |
 
 ## Tests
 
@@ -95,3 +97,18 @@ tests/        Unit, API, security, and local smoke tests
 
 The game math is not reimplemented here. `ec2/engine.py` talks to
 `estcon.state`, `estcon.rules`, `estcon.maint`, and `estcon.ai`.
+
+Phase 3:
+
+- Toggleable Web Audio SFX (synthesized, no audio files): clicks, fleet launch,
+  warp arrival, cyan/crimson lasers, shield hits, explosions, and turn fanfare.
+  Mute persists in `localStorage`; the AudioContext starts on the first gesture
+- Multiplayer lobbies alongside solo instant-turn. Isolated saves under
+  `games/<game_id>/`. Create/join with a hashed seat PIN, Ready-Up or Daily-Turn
+  (America/Denver by default), host Start / Run Turn Now, unclaimed seats become
+  computer Rogues. Seat sessions use an HttpOnly SameSite=Lax cookie
+- UI polish for desktop and mobile (Webby's P0–P2 plan): `[hidden]` override,
+  `color-scheme: dark`, 16px mobile inputs, focus-visible rings, 44px touch
+  targets, safe-area / `100dvh`, non-stacking drawers, aria live/labels/inert,
+  guarded hotkeys, Escape to close, `tabular-nums`, Andy's palette tokens, and
+  `prefers-reduced-motion` in the map and battle viewer

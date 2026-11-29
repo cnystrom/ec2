@@ -333,7 +333,7 @@ class BattleReplayTests(DataTest):
         self.assertEqual(loaded["id"], ev["id"])
         view = sess.view()
         self.assertTrue(view["battles"])
-        self.assertEqual(view["phase"], 2)
+        self.assertEqual(view["phase"], 3)
 
 
 class Phase2ApiTests(DataTest):
@@ -369,7 +369,7 @@ class Phase2ApiTests(DataTest):
             "players": 4, "seed": 2026,
         })
         self.assertEqual(status, 201)
-        self.assertEqual(body["phase"], 2)
+        self.assertEqual(body["phase"], 3)
         self.assertIn("diplomacy", body)
         self.assertEqual(len(body["diplomacy"]["standings"]), 4)
 

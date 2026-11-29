@@ -1,5 +1,5 @@
 # EC2 - public domain (Unlicense). See LICENSE.
-"""python -m ec2  — run the local Phase 1 server."""
+"""python -m ec2  — run the local Phase 3 server."""
 from __future__ import annotations
 
 import argparse
@@ -13,7 +13,7 @@ from .httpd import serve
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(
         prog="ec2",
-        description="Esterian Conquest 2 — local solo instant-turn server (Phase 1).",
+        description="Esterian Conquest 2 — local solo instant-turn server (Phase 3).",
     )
     p.add_argument("--host", default=os.environ.get("EC2_HOST", "127.0.0.1"),
                    help="Bind address (default 127.0.0.1; set 0.0.0.0 only on a trusted host).")
@@ -36,7 +36,7 @@ def main(argv: list[str] | None = None) -> int:
     httpd = serve(host=args.host, port=args.port, data_dir=args.data_dir, public_dir=args.public)
     host, port = httpd.server_address[:2]
     data = httpd.app.data_dir
-    print(f"{PRODUCT} {SHORT} v{__version__}  (Phase 1)")
+    print(f"{PRODUCT} {SHORT} v{__version__}  (Phase 3)")
     print(f"Engine:  {root}")
     print(f"Data:    {data}")
     print(f"Listen:  http://{host}:{port}/")

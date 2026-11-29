@@ -5,6 +5,8 @@ import { CommandPanel } from "./panel.js";
 import { TurnReport } from "./report.js";
 import { DiplomacyPanel } from "./diplomacy.js";
 import { BattleReplay } from "./battle.js";
+import * as audio from "./audio.js";
+import { LobbyBrowser } from "./lobby.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -22,6 +24,11 @@ const ui = {
   endTurn: $("btn-end-turn"),
   mail: $("hud-mail"),
   mailBadge: $("mail-badge"),
+  mute: $("btn-mute"),
+  readyWrap: $("ready-wrap"),
+  readyHud: $("hud-ready"),
+  readyBtn: $("btn-ready"),
+  runTurn: $("btn-run-turn"),
 };
 
 let state = null;
@@ -33,6 +40,8 @@ let battle = null;
 let assets = null;
 let targeting = null;
 let etaTimer = 0;
+let lobbyBrowser = null;
+let lobbyMeta = null; // public lobby payload when in a multiplayer game
 
 function toast(msg) {
   ui.toast.hidden = false;
@@ -41,15 +50,31 @@ function toast(msg) {
   toast._t = setTimeout(() => { ui.toast.hidden = true; }, 3200);
 }
 
+function typingTarget(el) {
+  if (!el) return false;
+  const tag = (el.tagName || "").toLowerCase();
+  return tag === "input" || tag === "textarea" || tag === "select" || !!el.isContentEditable;
+}
+
+function setStartInert(open) {
+  if (open) {
+    ui.app.setAttribute("inert", "");
+    ui.start.removeAttribute("inert");
+  } else {
+    ui.app.removeAttribute("inert");
+  }
+}
+
 function showStart(status) {
   ui.start.hidden = false;
   ui.app.classList.add("boot");
+  setStartInert(true);
   const wrap = $("continue-wrap");
   if (status?.exists) {
     wrap.hidden = false;
     $("continue-meta").textContent =
       `${status.empire_name || "Saved empire"} · Year ${status.year} · ${status.size}×${status.size}`;
-  } else {
+  } else if (wrap) {
     wrap.hidden = true;
   }
 }
@@ -57,6 +82,58 @@ function showStart(status) {
 function hideStart() {
   ui.start.hidden = true;
   ui.app.classList.remove("boot");
+  setStartInert(false);
+}
+
+function syncMuteButton() {
+  if (!ui.mute) return;
+  const muted = audio.isMuted();
+  ui.mute.textContent = muted ? "Unmute" : "Mute";
+  ui.mute.setAttribute("aria-pressed", muted ? "true" : "false");
+  ui.mute.setAttribute("aria-label", muted ? "Unmute sound" : "Mute sound");
+}
+
+function syncSheets() {
+  const reportOpen = report && !report.root.hidden;
+  const dipOpen = diplomacy && !diplomacy.root.hidden;
+  ui.app.classList.toggle("sheet-open", !!(reportOpen || dipOpen));
+  const rb = $("btn-reports");
+  const db = $("btn-diplomacy");
+  if (rb) rb.setAttribute("aria-expanded", reportOpen ? "true" : "false");
+  if (db) db.setAttribute("aria-expanded", dipOpen ? "true" : "false");
+}
+
+function renderLobbyHud() {
+  const mp = !!api.getActiveGame();
+  const turn = state?.turn || lobbyMeta || {};
+  if (ui.endTurn) ui.endTurn.hidden = mp;
+  if (ui.readyWrap) ui.readyWrap.hidden = !mp;
+  if (ui.readyBtn) {
+    const readyMode = mp && (turn.mode === "ready" || lobbyMeta?.mode === "ready");
+    const playing = (lobbyMeta?.status || turn.status || "playing") !== "lobby";
+    ui.readyBtn.hidden = !(readyMode && playing);
+    const iAmReady = !!(turn.you_ready || (lobbyMeta?.seats || []).find((s) => s.id === turn.seat)?.ready);
+    ui.readyBtn.textContent = iAmReady ? "Unready" : "Ready Up";
+    ui.readyBtn.setAttribute("aria-pressed", iAmReady ? "true" : "false");
+  }
+  if (ui.runTurn) {
+    const host = !!(turn.is_host || lobbyMeta?.host_seat && state?.empire?.id === lobbyMeta.host_seat);
+    const daily = mp && (turn.mode === "daily" || lobbyMeta?.mode === "daily");
+    const started = (lobbyMeta?.status || "playing") !== "lobby";
+    ui.runTurn.hidden = !(mp && host && (daily || started));
+    ui.runTurn.textContent = (lobbyMeta?.status === "lobby") ? "Start Game" : "Run Turn Now";
+  }
+  if (ui.readyHud) {
+    const have = turn.ready ?? lobbyMeta?.ready;
+    const need = turn.need ?? lobbyMeta?.need;
+    if (have != null && need != null) ui.readyHud.textContent = `${have}/${need}`;
+    else if (turn.next_turn_at) {
+      const when = String(turn.next_turn_at).replace("T", " ").slice(0, 16);
+      ui.readyHud.textContent = when;
+    } else {
+      ui.readyHud.textContent = mp ? "—" : "";
+    }
+  }
 }
 
 function renderHud() {
@@ -65,13 +142,16 @@ function renderHud() {
   ui.empire.textContent = state.empire.name;
   ui.worlds.textContent = String(state.empire.planets);
   ui.tax.textContent = state.empire.tax + "%";
-  ui.endTurn.textContent = `End Turn (Year ${state.year})`;
+  if (!api.getActiveGame()) {
+    ui.endTurn.textContent = `End Turn (Year ${state.year})`;
+  }
   const unread = state.mail_unread || state.diplomacy?.unread || 0;
   if (ui.mail) ui.mail.textContent = unread ? `${unread} unread` : "Clear";
   if (ui.mailBadge) {
     ui.mailBadge.hidden = !unread;
     ui.mailBadge.textContent = unread ? String(unread) : "";
   }
+  renderLobbyHud();
 }
 
 function tooltipHTML(hit) {
@@ -112,6 +192,20 @@ function placeTooltip(sx, sy, html) {
   el.style.top = Math.min(sy + 14, wrap.height - 80) + "px";
 }
 
+async function refreshLobby() {
+  const id = api.getActiveGame();
+  if (!id) {
+    lobbyMeta = null;
+    return;
+  }
+  try {
+    const data = await api.getLobby(id);
+    lobbyMeta = data.lobby || data;
+  } catch {
+    /* still playable from game state */
+  }
+}
+
 async function refresh(sel) {
   state = await api.gameState();
   map.setState(state);
@@ -119,6 +213,7 @@ async function refresh(sel) {
   panel.setState(state);
   diplomacy?.setState(state);
   if (report) report.battles = state.battles || report.battles;
+  await refreshLobby();
   renderHud();
   drawMinimap(ui.minimap, map);
   return state;
@@ -139,6 +234,84 @@ function leaveTargeting() {
   map.setTargeting(null);
   map.setPreview(null);
   ui.target.hidden = true;
+}
+
+function setPlayTab(which) {
+  const solo = which !== "multi";
+  $("tab-solo")?.setAttribute("aria-selected", solo ? "true" : "false");
+  $("tab-multi")?.setAttribute("aria-selected", solo ? "false" : "true");
+  if ($("solo-pane")) $("solo-pane").hidden = !solo;
+  if ($("multi-pane")) $("multi-pane").hidden = solo;
+  if (!solo) lobbyBrowser?.refresh();
+}
+
+async function enterMultiplayer(lobby, seat) {
+  const id = lobby?.id || lobby?.game_id;
+  if (!id) return;
+  api.setActiveGame(id);
+  lobbyMeta = lobby;
+  if (window.history?.replaceState) {
+    const url = new URL(window.location.href);
+    url.searchParams.set("game", id);
+    if (seat) url.searchParams.set("seat", String(seat));
+    window.history.replaceState({}, "", url);
+  }
+  if (lobby.status === "lobby") {
+    hideStart();
+    // Stay on a waiting view: reopen start on the multi tab with a host start affordance.
+    showStart({ exists: false });
+    setPlayTab("multi");
+    await lobbyBrowser?.refresh();
+    if (lobby.host_seat === seat || lobby.is_host) {
+      toast("Lobby is waiting. Start the game when seats are how you want them.");
+    } else {
+      toast("Seat claimed. Waiting for the host to start.");
+    }
+    renderLobbyHud();
+    ui.runTurn.hidden = !(lobby.host_seat === seat);
+    ui.runTurn.textContent = "Start Game";
+    return;
+  }
+  try {
+    await refresh();
+    hideStart();
+    map.centerHome();
+    toast(`${state.empire.name} is at the helm in ${lobby.name || "the campaign"}.`);
+  } catch (err) {
+    toast(err.message);
+  }
+}
+
+async function hostStartOrRun() {
+  const id = api.getActiveGame();
+  if (!id) return;
+  try {
+    if ((lobbyMeta?.status || "lobby") === "lobby") {
+      const result = await api.startLobby(id);
+      lobbyMeta = result.lobby || result;
+      audio.play("turn");
+      await refresh();
+      hideStart();
+      map.centerHome();
+      toast("The campaign is under way.");
+      return;
+    }
+    const result = await api.runTurn(id, true);
+    state = result.state || state;
+    if (result.state) {
+      map.setState(state);
+      panel.setState(state);
+    }
+    await refreshLobby();
+    renderHud();
+    audio.play("turn");
+    const reports = result.reports || state?.reports;
+    report.battles = result.battles || state?.battles || [];
+    if (reports) report.open(reports, result.unnamed_worlds || state?.unnamed_worlds, report.battles);
+    toast(result.year ? `Year ${result.year} begins.` : "Turn advanced.");
+  } catch (err) {
+    toast(err.message);
+  }
 }
 
 async function boot() {
@@ -166,6 +339,7 @@ async function boot() {
     onRefresh: () => refresh(panel.selection),
     onToast: toast,
     onWatch: (id) => watchBattle(id),
+    onToggle: () => syncSheets(),
   });
   report.bindForms();
   diplomacy = new DiplomacyPanel({
@@ -173,10 +347,20 @@ async function boot() {
     body: $("diplomacy-body"),
     onToast: toast,
     onRefresh: () => refresh(panel.selection),
+    onToggle: () => syncSheets(),
   });
   battle = new BattleReplay({ root: $("battle-modal"), assets });
 
-  map.onSelect = (sel) => panel.setSelection(sel);
+  lobbyBrowser = new LobbyBrowser({
+    root: $("lobby-root"),
+    onToast: toast,
+    onEnterGame: enterMultiplayer,
+  });
+
+  map.onSelect = (sel) => {
+    audio.play("select");
+    panel.setSelection(sel);
+  };
   map.onHover = (hit, sx, sy) => placeTooltip(sx, sy, tooltipHTML(hit));
   map.onTarget = async (hit) => {
     if (!targeting) return;
@@ -197,10 +381,12 @@ async function boot() {
     try {
       if (targeting.starbase) {
         await api.orderStarbase(targeting.starbase, x, y);
+        audio.play("launch");
         toast("Starbase orders received.");
+        const num = targeting.starbase;
         leaveTargeting();
-        await refresh({ type: "starbase", number: targeting.starbase, x, y });
-        map.select({ type: "starbase", number: targeting.starbase, x, y });
+        await refresh({ type: "starbase", number: num, x, y });
+        map.select({ type: "starbase", number: num, x, y });
         return;
       }
       const fleetNo = targeting.fleet;
@@ -225,6 +411,7 @@ async function boot() {
         join_fleet,
         speed: targeting.speed,
       });
+      audio.play("launch");
       toast("Orders received.");
       leaveTargeting();
       await refresh({ type: "fleet", number: fleetNo, x, y });
@@ -237,15 +424,20 @@ async function boot() {
   $("btn-zoom-in").onclick = () => map.zoomBy(1.2);
   $("btn-zoom-out").onclick = () => map.zoomBy(1 / 1.2);
   $("btn-center-home").onclick = () => map.centerHome();
-  $("btn-reports").onclick = () => report.toggle(state?.reports, state?.unnamed_worlds, state?.battles);
-  $("btn-close-report").onclick = () => report.close();
+  $("btn-reports").onclick = () => {
+    diplomacy.close();
+    report.toggle(state?.reports, state?.unnamed_worlds, state?.battles);
+    syncSheets();
+  };
+  $("btn-close-report").onclick = () => { report.close(); syncSheets(); };
   $("btn-diplomacy").onclick = () => {
     report.close();
     diplomacy.toggle(state);
+    syncSheets();
   };
-  $("btn-close-diplomacy").onclick = () => diplomacy.close();
+  $("btn-close-diplomacy").onclick = () => { diplomacy.close(); syncSheets(); };
   $("btn-end-turn").onclick = async () => {
-    if (!state) return;
+    if (!state || api.getActiveGame()) return;
     ui.endTurn.disabled = true;
     ui.endTurn.textContent = "Resolving year…";
     try {
@@ -257,6 +449,7 @@ async function boot() {
       drawMinimap(ui.minimap, map);
       report.battles = result.battles || state.battles || [];
       report.open(result.reports || state.reports, result.unnamed_worlds || state.unnamed_worlds, report.battles);
+      audio.play("turn");
       toast(`Year ${result.year_before} is over. Welcome to ${result.year}.`);
     } catch (err) {
       toast(err.message);
@@ -266,8 +459,57 @@ async function boot() {
     }
   };
 
+  if (ui.mute) {
+    syncMuteButton();
+    audio.onMuteChange(syncMuteButton);
+    ui.mute.onclick = () => { audio.toggleMute(); };
+  }
+  if (ui.readyBtn) {
+    ui.readyBtn.onclick = async () => {
+      const id = api.getActiveGame();
+      if (!id) return;
+      try {
+        const pressed = ui.readyBtn.getAttribute("aria-pressed") === "true";
+        const result = await api.readyUp(id, !pressed);
+        lobbyMeta = result.lobby || lobbyMeta;
+        if (result.state) {
+          state = result.state;
+          map.setState(state);
+          panel.setState(state);
+          audio.play("turn");
+          report.battles = result.battles || state.battles || [];
+          if (result.reports) report.open(result.reports, result.unnamed_worlds, report.battles);
+        }
+        await refreshLobby();
+        renderHud();
+      } catch (err) {
+        toast(err.message);
+      }
+    };
+  }
+  if (ui.runTurn) ui.runTurn.onclick = hostStartOrRun;
+
+  $("tab-solo")?.addEventListener("click", () => setPlayTab("solo"));
+  $("tab-multi")?.addEventListener("click", () => setPlayTab("multi"));
+
+  document.addEventListener("click", (e) => {
+    const btn = e.target.closest("button, .btn, .icon-btn, .seat-chip");
+    if (btn) {
+      audio.unlock();
+      audio.play("click");
+    }
+  }, true);
+
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") leaveTargeting();
+    if (typingTarget(e.target)) return;
+    if (e.key === "Escape") {
+      if (battle && !battle.root.hidden) { battle.close(); return; }
+      if (report && !report.root.hidden) { report.close(); syncSheets(); return; }
+      if (diplomacy && !diplomacy.root.hidden) { diplomacy.close(); syncSheets(); return; }
+      if (targeting) { leaveTargeting(); return; }
+      if (ui.start && !ui.start.hidden) return;
+      return;
+    }
     if (e.key === "+" || e.key === "=") map.zoomBy(1.15);
     if (e.key === "-" || e.key === "_") map.zoomBy(1 / 1.15);
     if (e.key === "h" || e.key === "H") map.centerHome();
@@ -276,8 +518,6 @@ async function boot() {
   ui.minimap.addEventListener("click", (e) => {
     if (!state) return;
     const rect = ui.minimap.getBoundingClientRect();
-    const pad = 8 * (ui.minimap.width / rect.width);
-    // Use bitmap space
     const scaleX = ui.minimap.width / rect.width;
     const scaleY = ui.minimap.height / rect.height;
     const mx = (e.clientX - rect.left) * scaleX;
@@ -292,6 +532,7 @@ async function boot() {
 
   $("btn-continue").onclick = async () => {
     try {
+      api.setActiveGame(null);
       await refresh();
       hideStart();
       map.centerHome();
@@ -315,6 +556,7 @@ async function boot() {
     btn.disabled = true;
     btn.textContent = "Seeding the galaxy…";
     try {
+      api.setActiveGame(null);
       state = await api.newGame(body);
       map._framed = false;
       map.setState(state);
@@ -324,6 +566,7 @@ async function boot() {
       drawMinimap(ui.minimap, map);
       hideStart();
       map.centerHome();
+      audio.play("turn");
       toast(`${state.empire.name} takes the field in year ${state.year}.`);
     } catch (err) {
       toast(err.message);
@@ -335,9 +578,18 @@ async function boot() {
 
   try {
     const status = await api.status();
+    const params = new URLSearchParams(window.location.search);
+    const gameQ = params.get("game");
     showStart(status);
+    if (gameQ) {
+      setPlayTab("multi");
+      await lobbyBrowser.refresh();
+    } else {
+      lobbyBrowser.render();
+    }
   } catch (err) {
     showStart({ exists: false });
+    lobbyBrowser?.render();
     toast(err.message);
   }
 }

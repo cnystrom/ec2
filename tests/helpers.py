@@ -12,6 +12,7 @@ if str(ROOT) not in sys.path:
 
 # Prefer the workspace EC1 engine if it is not already importable.
 os.environ.setdefault("EC2_ESTCON_PATH", "/workspace/esterian-conquest/estcon")
+os.environ.setdefault("EC2_SCRYPT_N", "1024")  # faster hashes in tests; still a power of two
 
 
 def temp_data_dir() -> str:

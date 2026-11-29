@@ -4,6 +4,7 @@
 // scale x by dist/400 (y stays 1). Shield impact is ~20 px left of centre;
 // rotate so the arc faces the incoming shot. Explosion/shield/warp scale and fade.
 
+import { play as playSfx } from "./audio.js";
 import { SHIP_CLASS_SCALE, emblemKeyForEmpire } from "./assets.js";
 
 const SHIP_ORDER = ["scout", "destroyer", "cruiser", "battleship", "transport", "etac", "starbase"];
@@ -45,7 +46,7 @@ export class BattleReplay {
             <h2 id="battle-heading">Tactical Replay</h2>
             <p class="muted" id="battle-sub"></p>
           </div>
-          <button type="button" class="icon-btn" data-act="close" title="Close">×</button>
+          <button type="button" class="icon-btn" data-act="close" title="Close" aria-label="Close battle replay">×</button>
         </header>
         <canvas id="battle-canvas" width="960" height="540" aria-label="Battle animation"></canvas>
         <div class="battle-hud" id="battle-hud"></div>
@@ -80,8 +81,11 @@ export class BattleReplay {
     });
     this._onKey = (e) => {
       if (this.root.hidden) return;
-      if (e.key === "Escape") this.close();
-      if (e.key === " ") { e.preventDefault(); this.toggle(); }
+      const tag = (e.target && e.target.tagName || "").toLowerCase();
+      const typing = tag === "input" || tag === "textarea" || tag === "select" || e.target?.isContentEditable;
+      if (e.key === "Escape") { this.close(); return; }
+      if (e.key === " " && !typing) { e.preventDefault(); this.toggle(); }
+      if (e.key === "Tab") this._cycleFocus(e);
     };
     document.addEventListener("keydown", this._onKey);
     window.addEventListener("resize", () => this._resize());
@@ -97,7 +101,23 @@ export class BattleReplay {
     this.heading.textContent = `${titleCase(kind)} Replay`;
     this.sub.textContent = `Year ${year}  ·  Sector (${sec.x ?? "?"},${sec.y ?? "?"})`;
     this._resize();
-    this.rewind(true);
+    const reduce = (() => { try { return window.matchMedia("(prefers-reduced-motion: reduce)").matches; } catch { return false; } })();
+    this.rewind(false, { quiet: reduce });
+    if (reduce) {
+      this._quiet = true;
+      this.clock = this.outcomeAt || this.duration || 0;
+      this._apply(this.clock);
+      this._quiet = false;
+      this.playing = false;
+      this._draw();
+      this._renderHud?.();
+    } else {
+      this.playing = true;
+      this.playBtn.textContent = "Pause";
+      this.t0 = 0;
+      this._loop();
+    }
+    this._trapFocus();
   }
 
   close() {
@@ -105,6 +125,32 @@ export class BattleReplay {
     if (this.raf) cancelAnimationFrame(this.raf);
     this.raf = 0;
     this.root.hidden = true;
+    this._releaseFocus();
+  }
+
+  _focusables() {
+    return [...this.root.querySelectorAll("button, [href], input, select, textarea, [tabindex]:not([tabindex='-1'])")]
+      .filter((el) => !el.disabled && !el.hidden && el.offsetParent !== null);
+  }
+
+  _trapFocus() {
+    const list = this._focusables();
+    (list[0] || this.root).focus?.();
+  }
+
+  _releaseFocus() {
+    document.getElementById("btn-reports")?.focus?.();
+  }
+
+  _cycleFocus(e) {
+    const list = this._focusables();
+    if (!list.length) return;
+    const first = list[0], last = list[list.length - 1];
+    if (e.shiftKey && document.activeElement === first) {
+      e.preventDefault(); last.focus();
+    } else if (!e.shiftKey && document.activeElement === last) {
+      e.preventDefault(); first.focus();
+    }
   }
 
   toggle() {
@@ -135,7 +181,8 @@ export class BattleReplay {
     this._renderHud();
   }
 
-  rewind(autoplay = false) {
+  rewind(autoplay = false, { quiet = false } = {}) {
+    this._quiet = quiet;
     this._layout();
     this._bake();
     this.clock = 0;
@@ -145,6 +192,7 @@ export class BattleReplay {
     this.beams = [];
     this._lastClock = -1;
     this._apply(0);
+    this._quiet = false;
     this.playing = !!autoplay;
     this.playBtn.textContent = this.playing ? "Pause" : "Play";
     this.t0 = 0;
@@ -259,11 +307,28 @@ export class BattleReplay {
     const prev = this._lastClock ?? -1;
     for (const ev of this.events) {
       if (ev.t > prev && ev.t <= clock) {
-        if (ev.type === "volley") this._spawnVolley(ev.side, ev.round, ev.t);
-        if (ev.type === "impact") this._spawnImpact(ev.side, ev.round, ev.t);
-        if (ev.type === "losses" || ev.type === "scatter") this._spawnExplosions(ev.round, ev.t);
-        if (ev.type === "outcome") this.shownOutcome = true;
-        if (ev.type === "warp") this._spawnWarp(ev.t);
+        if (ev.type === "volley") {
+          this._spawnVolley(ev.side, ev.round, ev.t);
+          (!this._quiet) && playSfx(ev.side === "attacker" ? "laser-cyan" : "laser-crimson");
+        }
+        if (ev.type === "impact") {
+          this._spawnImpact(ev.side, ev.round, ev.t);
+          (!this._quiet) && playSfx("shield");
+        }
+        if (ev.type === "losses" || ev.type === "scatter") {
+          this._spawnExplosions(ev.round, ev.t);
+          (!this._quiet) && playSfx("explosion");
+        }
+        if (ev.type === "outcome") {
+          this.shownOutcome = true;
+          const label = String(this.battle?.outcome || this.battle?.outcome_label || "").toLowerCase();
+          const lost = /defeat|destroyed|lost|defeat/.test(label);
+          (!this._quiet) && playSfx(lost ? "defeat" : "victory");
+        }
+        if (ev.type === "warp") {
+          this._spawnWarp(ev.t);
+          (!this._quiet) && playSfx("warp");
+        }
       }
     }
     this._lastClock = clock;

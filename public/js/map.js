@@ -42,6 +42,13 @@ export class StarMap {
     this.resize();
     window.addEventListener("resize", this._resize);
     this.loop = this.loop.bind(this);
+    this._reduceMotion = false;
+    try {
+      this._mq = window.matchMedia("(prefers-reduced-motion: reduce)");
+      this._reduceMotion = !!this._mq.matches;
+      this._onMq = () => { this._reduceMotion = !!this._mq.matches; this._needsDraw = true; };
+      this._mq.addEventListener?.("change", this._onMq);
+    } catch { /* ignore */ }
     this._raf = requestAnimationFrame(this.loop);
   }
 
@@ -326,6 +333,13 @@ export class StarMap {
   // ------------------------------------------------------------------ draw
   loop(now) {
     this._raf = requestAnimationFrame(this.loop);
+    if (this._reduceMotion) {
+      if (this._needsDraw) {
+        this.draw(0);
+        this._needsDraw = false;
+      }
+      return;
+    }
     if (this._needsDraw || (now - this._t0) > 80) {
       this._t0 = now;
       this.draw(now);

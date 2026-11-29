@@ -104,14 +104,18 @@ class EngineError(Exception):
         self.status = status
 
 
-def _clean_name(value: Any, field: str = "name") -> str:
+def _clean_name(value: Any, field: str = "name", limit: int | None = None) -> str:
     if value is None:
         raise EngineError(f"Please enter a {field}.")
     name = str(value).strip()
+    # Defense in depth: no control chars or HTML metacharacters in stored names.
+    name = "".join(ch for ch in name if ord(ch) >= 32 and ch not in "<>&\"\'")
+    name = " ".join(name.split())
     if not name:
         raise EngineError(f"Please enter a {field}.")
-    if len(name) > NAME_LIMIT:
-        name = name[:NAME_LIMIT]
+    cap = NAME_LIMIT if limit is None else int(limit)
+    if len(name) > cap:
+        name = name[:cap]
     return name
 
 
@@ -180,6 +184,7 @@ class GameSession:
     game_path: Path
     emp: int = PLAYER_EMPIRE
     meta: dict = field(default_factory=dict)
+    game_id: str = "solo"
     _g: Any = field(default=None, repr=False)
 
     # ------------------------------------------------------------------ io
@@ -205,7 +210,8 @@ class GameSession:
             "players": self.g.nplayers,
             "size": self.g.size,
         })
-        paths.session_path(self.data_root).write_text(
+        payload.setdefault("game_id", self.game_id)
+        paths.session_path(self.game_path).write_text(
             json.dumps(payload, indent=2) + "\n", encoding="utf-8"
         )
 
@@ -213,16 +219,18 @@ class GameSession:
     def exists(cls, data_root: str | Path | None = None) -> bool:
         root = paths.data_dir(data_root)
         game = paths.solo_path(root)
-        return (game / "CONQUEST.DAT").is_file() and paths.session_path(root).is_file()
+        return (game / "CONQUEST.DAT").is_file() and paths.session_path(game).is_file()
 
     @classmethod
     def load_existing(cls, data_root: str | Path | None = None) -> "GameSession":
         root = paths.data_dir(data_root)
         if not cls.exists(root):
             raise EngineError("No saved game to continue.", 404)
-        meta = json.loads(paths.session_path(root).read_text(encoding="utf-8"))
-        sess = cls(data_root=root, game_path=paths.solo_path(root),
-                   emp=int(meta.get("empire_id", PLAYER_EMPIRE)), meta=meta)
+        game = paths.solo_path(root)
+        meta = json.loads(paths.session_path(game).read_text(encoding="utf-8"))
+        sess = cls(data_root=root, game_path=game,
+                   emp=int(meta.get("empire_id", PLAYER_EMPIRE)), meta=meta,
+                   game_id=str(meta.get("game_id") or "solo"))
         sess.reload()
         return sess
 
@@ -285,13 +293,17 @@ class GameSession:
         ec_config.save(str(game_path), difficulty=difficulty, mode="classic")
 
         meta = {
+            "kind": "solo",
+            "game_id": "solo",
+            "mode": "instant",
             "empire_name": empire_name,
             "homeworld_name": homeworld_name,
             "seed": seed,
             "difficulty": difficulty,
             "handle": handle,
         }
-        sess = cls(data_root=root, game_path=game_path, emp=PLAYER_EMPIRE, meta=meta, _g=g)
+        sess = cls(data_root=root, game_path=game_path, emp=PLAYER_EMPIRE, meta=meta,
+                   game_id="solo", _g=g)
         sess._write_meta()
         return sess
 
@@ -645,8 +657,14 @@ class GameSession:
         # Maint writes reports during the year that just processed, typically
         # stamped with the year just completed or the new one depending on when
         # conquest.year is incremented. Include both to be safe, then unique.
-        battles = store_replays(self.data_root, captured, year=self.g.year)
+        battles = store_replays(self.game_path, captured, year=self.g.year)
         reports = attach_battle_ids(self._reports_since(year_before), battles)
+        if self.game_id and self.game_id != "solo":
+            try:
+                from . import lobby as lobby_mod
+                lobby_mod.after_turn(self.data_root, self.game_id, self.g.year)
+            except EngineError:
+                pass
         return {
             "year": self.g.year,
             "year_before": year_before,
@@ -1135,16 +1153,56 @@ class GameSession:
             "unread": unread,
         }
 
+    def _visible_battles(self, battles: list) -> list:
+        out = []
+        for ev in battles or []:
+            sides = (ev.get("attacker") or {}, ev.get("defender") or {})
+            if any(int(s.get("empire_id") or 0) == int(self.emp) for s in sides):
+                out.append(ev)
+        return out
+
     def battles(self) -> list[dict]:
         from .replay import load_battles
-        return load_battles(self.data_root)
+        return self._visible_battles(load_battles(self.game_path))
 
     def battle(self, battle_id: str) -> dict:
         from .replay import get_battle
-        ev = get_battle(self.data_root, str(battle_id))
-        if ev is None:
+        ev = get_battle(self.game_path, str(battle_id))
+        if ev is None or not self._visible_battles([ev]):
             raise EngineError("Battle replay not found.", 404)
         return ev
+
+    def turn_info(self) -> dict:
+        info = {
+            "kind": self.meta.get("kind") or "solo",
+            "mode": self.meta.get("mode") or "instant",
+            "status": "playing",
+            "seat": self.emp,
+            "game_id": self.game_id,
+            "host": self.emp == 1 and (self.meta.get("kind") or "solo") == "solo",
+            "ready": {"have": 0, "need": 0},
+            "next_turn_at": None,
+            "due": False,
+            "game_name": self.meta.get("game_name") or self.meta.get("empire_name"),
+        }
+        if self.game_id and self.game_id != "solo":
+            try:
+                from . import lobby as lobby_mod
+                lb = lobby_mod.load_lobby(self.data_root, self.game_id)
+                pub = lobby_mod.public_lobby(lb, viewer_seat=self.emp)
+                info.update({
+                    "kind": pub["kind"],
+                    "mode": pub["mode"],
+                    "status": pub["status"],
+                    "ready": pub["ready"],
+                    "next_turn_at": pub.get("next_turn_at"),
+                    "due": pub.get("due"),
+                    "host": pub["host_seat"] == self.emp,
+                    "game_name": pub.get("name"),
+                })
+            except EngineError:
+                pass
+        return info
 
     def view(self) -> dict:
         g = self.g
@@ -1211,7 +1269,7 @@ class GameSession:
         bases = [self._base_view(b) for b in g.bases_of(self.emp)]
         diplo = self.diplomacy()
         from .replay import attach_battle_ids, load_battles
-        stored_battles = load_battles(self.data_root)
+        stored_battles = self._visible_battles(load_battles(self.game_path))
 
         empires = []
         for e, other in enumerate(g.players, 1):
@@ -1236,9 +1294,10 @@ class GameSession:
             })
 
         reports = attach_battle_ids(self.reports(), stored_battles)
+        turn = self.turn_info()
         return {
             "product": "Esterian Conquest 2",
-            "phase": 2,
+            "phase": 3,
             "year": g.year,
             "size": g.size,
             "players": g.nplayers,
@@ -1265,6 +1324,8 @@ class GameSession:
             "battles": stored_battles[-20:],
             "mail_unread": diplo["unread"],
             "catalog": catalog(),
+            "game_id": self.game_id,
+            "turn": turn,
         }
 
 
@@ -1313,7 +1374,7 @@ def status_payload(data_root: str | Path | None = None) -> dict:
     if not GameSession.exists(root):
         return {"exists": False, "catalog": catalog()}
     meta = {}
-    sp = paths.session_path(root)
+    sp = paths.session_path(paths.solo_path(root))
     if sp.is_file():
         meta = json.loads(sp.read_text(encoding="utf-8"))
     return {
@@ -1325,5 +1386,7 @@ def status_payload(data_root: str | Path | None = None) -> dict:
         "size": meta.get("size"),
         "seed": meta.get("seed"),
         "difficulty": meta.get("difficulty"),
+        "game_id": meta.get("game_id") or "solo",
+        "kind": meta.get("kind") or "solo",
         "catalog": catalog(),
     }

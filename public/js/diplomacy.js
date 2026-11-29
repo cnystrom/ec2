@@ -4,12 +4,13 @@ import * as api from "./api.js";
 import { emblemKeyForEmpire } from "./assets.js";
 
 export class DiplomacyPanel {
-  constructor({ root, body, onToast, onRefresh, onJump }) {
+  constructor({ root, body, onToast, onRefresh, onJump, onToggle }) {
     this.root = root;
     this.body = body;
     this.onToast = onToast;
     this.onRefresh = onRefresh;
     this.onJump = onJump;
+    this.onToggle = onToggle;
     this.state = null;
     this.tab = "standings";
     this.root.addEventListener("click", (e) => this._onClick(e));
@@ -24,11 +25,13 @@ export class DiplomacyPanel {
   open(state) {
     this.state = state || this.state;
     this.root.hidden = false;
+    this.onToggle?.(true);
     this.render();
   }
 
   close() {
     this.root.hidden = true;
+    this.onToggle?.(false);
   }
 
   toggle(state) {
