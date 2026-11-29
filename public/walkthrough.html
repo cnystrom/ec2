@@ -1,0 +1,309 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#050814">
+  <title>Esterian Conquest 2 — Visual Walkthrough</title>
+  <link rel="icon" href="/ec2/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Rajdhani:wght@500;600;700&family=Source+Sans+3:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/ec2/css/app.css">
+  <style>
+    html, body {
+      height: auto;
+      min-height: 100%;
+      overflow: auto;
+      overflow-x: hidden;
+    }
+    body.walkthrough-page {
+      background:
+        radial-gradient(ellipse at 30% 0%, rgba(40,80,140,0.28), transparent 50%),
+        radial-gradient(ellipse at 90% 20%, rgba(80,40,120,0.18), transparent 45%),
+        var(--bg);
+    }
+    .wt-wrap { width: min(1080px, calc(100% - 32px)); margin: 0 auto; padding: 0 0 72px; }
+    .wt-hero {
+      padding: 48px 0 28px;
+      border-bottom: 1px solid var(--line);
+      margin-bottom: 8px;
+    }
+    .wt-hero .mark { margin-bottom: 14px; }
+    .wt-kicker {
+      font-family: var(--font-display);
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: var(--cyan);
+      font-size: 0.78rem;
+      margin: 0 0 8px;
+    }
+    .wt-hero h1 {
+      font-size: clamp(1.8rem, 4vw, 2.6rem);
+      letter-spacing: 0.1em;
+      margin: 0 0 10px;
+    }
+    .wt-lede {
+      color: var(--muted);
+      font-size: 1.05rem;
+      max-width: 42rem;
+      margin: 0 0 22px;
+    }
+    .wt-actions { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 22px; }
+    .wt-jump {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px 10px;
+    }
+    .wt-jump a {
+      color: var(--text);
+      text-decoration: none;
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      padding: 6px 12px;
+      font-size: 0.82rem;
+      letter-spacing: 0.04em;
+      background: rgba(110,231,255,0.05);
+    }
+    .wt-jump a:hover { border-color: var(--line-strong); color: var(--cyan); }
+    .wt-section {
+      padding: 40px 0;
+      border-bottom: 1px solid rgba(38, 50, 70, 0.7);
+    }
+    .wt-section header { margin-bottom: 14px; }
+    .wt-num {
+      font-family: var(--font-display);
+      color: var(--amber);
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+      font-size: 0.72rem;
+      margin: 0 0 6px;
+    }
+    .wt-section h2 { font-size: 1.35rem; color: var(--cyan); margin: 0; }
+    .wt-section p, .wt-section li { color: var(--text); }
+    .wt-section p { margin: 0 0 12px; max-width: 46rem; }
+    .wt-section ul { margin: 0 0 16px; padding-left: 1.2rem; max-width: 46rem; }
+    .wt-section li { margin: 0 0 6px; }
+    .wt-shot {
+      display: block;
+      margin: 18px 0 8px;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      overflow: hidden;
+      box-shadow: var(--shadow);
+      background: #04060c;
+    }
+    .wt-shot img {
+      display: block;
+      width: 100%;
+      height: auto;
+      vertical-align: middle;
+    }
+    .wt-shot:hover { border-color: var(--line-strong); }
+    .wt-cap {
+      font-size: 0.78rem;
+      color: var(--muted);
+      margin: 0 0 8px;
+    }
+    .wt-footer {
+      padding: 36px 0 12px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .lightbox {
+      padding: 0;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      background: #04060c;
+      max-width: min(96vw, 1400px);
+      width: 96vw;
+    }
+    .lightbox::backdrop { background: rgba(2,4,10,0.82); }
+    .lightbox img { display: block; width: 100%; height: auto; }
+    .lightbox-close {
+      position: absolute;
+      top: 10px;
+      right: 10px;
+    }
+    .lightbox-wrap { position: relative; }
+    @media (max-width: 720px) {
+      .wt-hero { padding-top: 28px; }
+      .wt-section { padding: 28px 0; }
+      .wt-jump a { min-height: 44px; display: inline-flex; align-items: center; }
+    }
+  </style>
+</head>
+<body class="walkthrough-page">
+  <a class="skip-link" href="#contents">Skip to contents</a>
+  <div class="wt-wrap">
+    <header class="wt-hero">
+      <span class="mark lg" aria-hidden="true"></span>
+      <p class="wt-kicker">Esterian Conquest 2</p>
+      <h1>Visual Walkthrough</h1>
+      <p class="wt-lede">A guided tour of the command deck — from launching a campaign to reading the year's battles. Click any screenshot to open it full size.</p>
+      <p class="wt-actions">
+        <a class="btn primary" href="/ec2/">Play EC2</a>
+      </p>
+      <nav class="wt-jump" aria-label="Walkthrough sections">
+        <a href="#solo">1. Solo Campaign</a>
+        <a href="#multiplayer">2. Multiplayer Lobbies</a>
+        <a href="#map">3. Star Map</a>
+        <a href="#planets">4. Planets &amp; Tax</a>
+        <a href="#stardock">5. Stardock</a>
+        <a href="#fleets">6. Fleet Orders</a>
+        <a href="#diplomacy">7. Diplomacy</a>
+        <a href="#reports">8. Turn Reports</a>
+      </nav>
+    </header>
+
+    <main id="contents">
+      <section class="wt-section" id="solo">
+        <header>
+          <p class="wt-num">Step 1</p>
+          <h2>Start a Solo Campaign</h2>
+        </header>
+        <p>Open Esterian Conquest 2 and stay on the Solo tab. Name your empire (up to 20 characters) and, if you like, your homeworld. Then pick a galaxy size — 4 empires on an 18×18 map, up to 25 empires on a 45×45 map.</p>
+        <p>Difficulty defaults to Classic, which uses the original rules. Easy, Normal, and Hard change how demanding the computer opposition is. Leave the seed blank for a random galaxy, or enter one if you want to replay the same map later.</p>
+        <p>Press Launch New Game to begin. Computer empires receive unique names and a hidden strategy. That strategy is never shown on screen — you deduce it from how they play.</p>
+        <a class="wt-shot" href="./walkthrough/01-solo-start.webp" data-lightbox>
+          <img src="./walkthrough/01-solo-start.webp" alt="The New Solo Campaign card, with empire name, homeworld, galaxy size, difficulty, and an optional seed." width="1920" height="1072">
+        </a>
+        <p class="wt-cap">The Solo tab on the start card, ready to launch a new campaign.</p>
+      </section>
+
+      <section class="wt-section" id="multiplayer">
+        <header>
+          <p class="wt-num">Step 2</p>
+          <h2>Create or Join a Multiplayer Lobby</h2>
+        </header>
+        <p>Switch to the Multiplayer tab to host a game or claim a seat in one that's already open. When you create a lobby you name the game, choose a galaxy size, and pick a turn mode:</p>
+        <ul>
+          <li><strong>Ready-Up</strong> — the year advances when every human player is ready.</li>
+          <li><strong>Daily-Turn</strong> — the year advances on a schedule. The host can also run the turn now.</li>
+        </ul>
+        <p>Each human seat has its own PIN. Share that PIN with the player who should take the seat; they claim it from the Open Lobbies list. Unclaimed seats become computer empires when the host starts the game. PINs are stored hashed, never as plain text.</p>
+        <a class="wt-shot" href="./walkthrough/02-multiplayer-lobbies.webp" data-lightbox>
+          <img src="./walkthrough/02-multiplayer-lobbies.webp" alt="The Multiplayer tab, showing Create a Lobby fields, Ready-Up turn mode, a seat PIN, and an open Weekend Campaign lobby with claimable seats." width="1920" height="1072">
+        </a>
+        <p class="wt-cap">Create a lobby, or claim an open seat in a game that's waiting for players.</p>
+      </section>
+
+      <section class="wt-section" id="map">
+        <header>
+          <p class="wt-num">Step 3</p>
+          <h2>Read the Star Map &amp; Command Deck</h2>
+        </header>
+        <p>The top bar is your HUD: Year, Empire, Worlds, Tax, and Mail, followed by Diplomacy &amp; Intel, Turn Report, End Turn, and Mute. Mail counts unread diplomatic messages.</p>
+        <p>The star map is the galaxy grid. Zoom with + and −, jump home with Center Homeworld, or drag the map. The minimap in the lower right moves your view around the board. Colored world icons are systems you know; question marks are still unexplored.</p>
+        <p>Fleet badges sit on or near their sector. Dashed cyan lines show a fleet's plotted route, with the ETA in years along the path. Click empty space, a world, or a fleet to fill the command deck on the right — the empire overview lists your worlds, production, fleets, starbases, and tax.</p>
+        <a class="wt-shot" href="./walkthrough/03-galaxy-map.webp" data-lightbox>
+          <img src="./walkthrough/03-galaxy-map.webp" alt="The galaxy star map and command deck, with the year 3010 HUD, dashed fleet routes, a minimap, and the Esterian Republic empire overview." width="1920" height="1072">
+        </a>
+        <p class="wt-cap">The star map, minimap, and empire overview after several years of play.</p>
+      </section>
+
+      <section class="wt-section" id="planets">
+        <header>
+          <p class="wt-num">Step 4</p>
+          <h2>Manage Planets, Tax &amp; Build Queues</h2>
+        </header>
+        <p>Click a world you own to open its planet sheet: production, stored points, armies on the ground, ground batteries, and whether a starbase is in orbit.</p>
+        <p>Tax is one empire-wide slider. Production grows at or below 65% (70% if the world has a starbase) and declines above it — a higher rate raises short-term points but can shrink future output.</p>
+        <p>Spend stored points in the build queue on scouts, destroyers, cruisers, battleships, troop transports, ETACs (colony ships), starbases, armies, and ground batteries. Finished ships wait in the planet's stardock; armies and batteries stay on the world.</p>
+        <a class="wt-shot" href="./walkthrough/04-planet-production.webp" data-lightbox>
+          <img src="./walkthrough/04-planet-production.webp" alt="The homeworld Esteria selected, with a 60% empire tax slider and a build queue for scouts, destroyers, cruisers, battleships, transports, and ETACs." width="1920" height="1072">
+        </a>
+        <p class="wt-cap">Planet production, the empire tax rate, and the build queue on a homeworld.</p>
+      </section>
+
+      <section class="wt-section" id="stardock">
+        <header>
+          <p class="wt-num">Step 5</p>
+          <h2>Commission Fleets &amp; Starbases from Stardock</h2>
+        </header>
+        <p>Ships waiting in stardock can be assembled into a new fleet. Tick the ships you want, choose a default Rules of Engagement, and press Commission Fleet. If a starbase unit is in dock, you can commission that too.</p>
+        <p>Starbases already in orbit can be moved to guard a sector — they travel one sector per year and defend the world they orbit.</p>
+        <a class="wt-shot" href="./walkthrough/05-planet-stardock.webp" data-lightbox>
+          <img src="./walkthrough/05-planet-stardock.webp" alt="The stardock panel with cruisers and battleships checked, a default Rules of Engagement of 6, a Commission Fleet button, and a starbase moving to a nearby sector." width="1920" height="1072">
+        </a>
+        <p class="wt-cap">Assembling a fleet from stardock and tracking a starbase already under way.</p>
+      </section>
+
+      <section class="wt-section" id="fleets">
+        <header>
+          <p class="wt-num">Step 6</p>
+          <h2>Issue Fleet Orders &amp; Rules of Engagement</h2>
+        </header>
+        <p>Click a fleet, or its badge on the map, to open its order sheet. Choose a mission, then click a target sector. You can change or cancel the order before you end the turn.</p>
+        <p>Missions include hold position, Move, Seek Home, Patrol, Guard a Starbase, Guard/Blockade, Bombard, View, Colonize, Join Fleet, Rendezvous, and Salvage. Fleets with the right ships can also Invade or Blitz a world.</p>
+        <p>Tune Rules of Engagement with the slider. A fleet in a system you own always defends, regardless of its ROE. Mixed warship fleets get +10% strength per extra type. The cruise speed slider lets you slow a fleet so several forces arrive together.</p>
+        <a class="wt-shot" href="./walkthrough/06-fleet-orders.webp" data-lightbox>
+          <img src="./walkthrough/06-fleet-orders.webp" alt="Fleet 1 selected on the map, showing a Colonize order, Rules of Engagement set to 6, the mission grid, and a cruise speed slider." width="1920" height="1072">
+        </a>
+        <p class="wt-cap">A fleet's mission grid, ROE, and cruise speed, with its route drawn on the map.</p>
+      </section>
+
+      <section class="wt-section" id="diplomacy">
+        <header>
+          <p class="wt-num">Step 7</p>
+          <h2>Diplomacy &amp; Empire Standings</h2>
+        </header>
+        <p>Open Diplomacy &amp; Intel from the top bar. The Mail badge counts unread messages.</p>
+        <p>Standings lists every empire you know — planets, production, whether they are alive, and whether they are Neutral or Enemy. Declare Enemy or Set Neutral at any time; an Enemy is treated as hostile in combat. The Messages tab is for diplomatic mail between empires.</p>
+        <a class="wt-shot" href="./walkthrough/07-diplomacy.webp" data-lightbox>
+          <img src="./walkthrough/07-diplomacy.webp" alt="The Diplomacy and Intel drawer showing empire standings, with Neutral and Enemy relations and Declare Enemy or Set Neutral buttons." width="1920" height="1072">
+        </a>
+        <p class="wt-cap">Empire standings, with Neutral and Enemy relations you can toggle.</p>
+      </section>
+
+      <section class="wt-section" id="reports">
+        <header>
+          <p class="wt-num">Step 8</p>
+          <h2>Review Turn Reports &amp; Watch Battle Replays</h2>
+        </header>
+        <p>After you End Turn, open Turn Report. Cards cover scouting, colonization, builds, fleets, combat, and more. Jump straight to a mentioned sector from the card. When a new world is colonized, you can name it right from the report.</p>
+        <p>Recent Battles at the top of the report opens the Tactical Replay viewer, so you can watch a fight play out.</p>
+        <a class="wt-shot" href="./walkthrough/08-turn-report.webp" data-lightbox>
+          <img src="./walkthrough/08-turn-report.webp" alt="The Turn Report drawer with a Recent Battles row, a viewing-mission log, and a Jump to sector button." width="1920" height="1072">
+        </a>
+        <p class="wt-cap">A year's turn report, including recent battles and a jump back to the map.</p>
+      </section>
+    </main>
+
+    <footer class="wt-footer">
+      <p class="muted">You're ready to take the chair.</p>
+      <a class="btn primary" href="/ec2/">Play EC2</a>
+    </footer>
+  </div>
+
+  <dialog id="lightbox" class="lightbox" aria-label="Screenshot">
+    <div class="lightbox-wrap">
+      <form method="dialog"><button type="submit" class="icon-btn lightbox-close" aria-label="Close screenshot">×</button></form>
+      <img id="lightbox-img" alt="">
+    </div>
+  </dialog>
+  <script>
+    (function () {
+      const box = document.getElementById("lightbox");
+      const img = document.getElementById("lightbox-img");
+      if (!box || !img || typeof box.showModal !== "function") return;
+      document.querySelectorAll("[data-lightbox]").forEach((link) => {
+        link.addEventListener("click", (event) => {
+          event.preventDefault();
+          const shot = link.querySelector("img");
+          img.src = link.getAttribute("href");
+          img.alt = shot ? shot.alt : "";
+          box.showModal();
+        });
+      });
+      box.addEventListener("click", (event) => {
+        if (event.target === box) box.close();
+      });
+    })();
+  </script>
+</body>
+</html>

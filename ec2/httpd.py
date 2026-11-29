@@ -35,6 +35,21 @@ STATIC_EXACT = {
 ASSET_PREFIX = "/assets/"
 ASSET_EXTS = {".png", ".webp", ".svg", ".jpg", ".jpeg", ".gif"}
 SAFE_CHARS = set("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._/-")
+WALKTHROUGH_PAGES = {"/walkthrough", "/walkthrough/", "/walkthrough.html"}
+WALKTHROUGH_SHOTS = {
+    "01-solo-start.webp",
+    "02-multiplayer-lobbies.webp",
+    "03-galaxy-map.webp",
+    "04-planet-production.webp",
+    "05-planet-stardock.webp",
+    "06-fleet-orders.webp",
+    "07-diplomacy.webp",
+    "08-turn-report.webp",
+}
+WALKTHROUGH_ALIASES = {
+    "/walkthrough/css/app.css": "css/app.css",
+    "/walkthrough/favicon.svg": "favicon.svg",
+}
 
 CONTENT_TYPES = {
     ".html": "text/html; charset=utf-8",
@@ -295,11 +310,46 @@ def api_route(path: str) -> str | None:
     return None
 
 
+
+def walkthrough_shot(inner: str) -> str | None:
+    """Map /walkthrough/<file>.webp and /walkthrough/walkthrough/<file>.webp.
+
+    Relative ./walkthrough/*.webp from /walkthrough (no trailing slash) becomes
+    /walkthrough/<file>.webp. The same src from /walkthrough/ becomes
+    /walkthrough/walkthrough/<file>.webp. Both must resolve to the files in
+    public/walkthrough/.
+    """
+    if inner.startswith("/walkthrough/walkthrough/"):
+        inner = "/walkthrough/" + inner[len("/walkthrough/walkthrough/"):]
+    if not inner.startswith("/walkthrough/"):
+        return None
+    rel = inner.lstrip("/")
+    if not set(rel) <= SAFE_CHARS:
+        return None
+    if "/." in rel or rel.startswith(".") or rel.endswith("/"):
+        return None
+    path = Path(rel)
+    if path.suffix.lower() != ".webp":
+        return None
+    if path.parent.as_posix() != "walkthrough":
+        return None
+    if path.name not in WALKTHROUGH_SHOTS:
+        return None
+    return rel
+
+
 def static_relpath(path: str) -> str | None:
     inner = strip_base(path)
     # Accept both / and /index.html as the app shell.
     if inner in ("/", "/index.html"):
         return "index.html"
+    if inner in WALKTHROUGH_PAGES:
+        return "walkthrough.html"
+    if inner in WALKTHROUGH_ALIASES:
+        return WALKTHROUGH_ALIASES[inner]
+    shot = walkthrough_shot(inner)
+    if shot is not None:
+        return shot
     if inner == "/favicon.ico":
         # Prefer a real ico if present; otherwise the svg.
         return "favicon.ico"

@@ -22,7 +22,7 @@ SECRET_FILE = "ec2-secret.key"
 MAX_GAMES = 50
 
 GAME_ID_RE = re.compile(r"^[a-z0-9-]{4,32}$")
-RESERVED_IDS = frozenset({"games", "ec2", "www", "api", "assets", "index", "static"})
+RESERVED_IDS = frozenset({"games", "ec2", "www", "api", "assets", "index", "static", "walkthrough"})
 
 # EC1 + EC2 files that lived at the data-dir root or in the legacy solo/ folder.
 _MIGRATE_NAMES = (
