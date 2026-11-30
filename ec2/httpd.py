@@ -70,9 +70,10 @@ CONTENT_TYPES = {
 
 
 class App:
-    def __init__(self, data_dir: Path, public_dir: Path):
+    def __init__(self, data_dir: Path, public_dir: Path, local_mode: bool = False):
         self.data_dir = Path(data_dir)
         self.public_dir = Path(public_dir)
+        self.local_mode = bool(local_mode)
         self.lock = threading.RLock()
         self._session: GameSession | None = None
         self._games: dict[str, GameSession] = {}
@@ -616,7 +617,10 @@ def handle_api(app: App, method: str, route: str, body: dict, ctx: "RequestCtx |
         return catalog(), 200
 
     if route in ("/status", "/game/status") and method in ("GET", "HEAD"):
-        return status_payload(app.data_dir), 200
+        return status_payload(app.data_dir, local_mode=bool(getattr(app, "local_mode", False))), 200
+
+    if getattr(app, "local_mode", False) and (route == "/lobbies" or route.startswith("/lobbies/")):
+        raise EngineError("Multiplayer lobbies are disabled in local mode", 404)
 
     if route == "/game/new" and method == "POST":
         with app.lock:
@@ -847,9 +851,10 @@ def handle_api(app: App, method: str, route: str, body: dict, ctx: "RequestCtx |
 
 def serve(host: str = "127.0.0.1", port: int = 8080,
           data_dir: str | Path | None = None,
-          public_dir: str | Path | None = None) -> EC2Server:
+          public_dir: str | Path | None = None,
+          local_mode: bool = False) -> EC2Server:
     paths.ensure_estcon()
-    app = App(paths.data_dir(data_dir), Path(public_dir or paths.PUBLIC_DIR))
+    app = App(paths.data_dir(data_dir), Path(public_dir or paths.PUBLIC_DIR), local_mode=local_mode)
     if not app.public_dir.is_dir():
         raise FileNotFoundError(f"Public directory not found: {app.public_dir}")
     httpd = EC2Server((host, port), make_handler(app), app)

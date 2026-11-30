@@ -1720,10 +1720,10 @@ def catalog() -> dict:
     }
 
 
-def status_payload(data_root: str | Path | None = None) -> dict:
+def status_payload(data_root: str | Path | None = None, local_mode: bool = False) -> dict:
     root = paths.data_dir(data_root)
     if not GameSession.exists(root):
-        return {"exists": False, "catalog": catalog()}
+        return {"exists": False, "catalog": catalog(), "local_mode": bool(local_mode)}
     meta = {}
     sp = paths.session_path(paths.solo_path(root))
     if sp.is_file():
@@ -1741,4 +1741,5 @@ def status_payload(data_root: str | Path | None = None) -> dict:
         "game_id": meta.get("game_id") or "solo",
         "kind": meta.get("kind") or "solo",
         "catalog": catalog(),
+        "local_mode": bool(local_mode),
     }

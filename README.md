@@ -11,23 +11,49 @@ The public path is `https://esterian-conquest.org/ec2/`.
 The app works at both `/` (local) and `/ec2/` (production base path)
 through relative URLs.
 
+## Play Locally
+
+```bash
+python3 -m ec2 --local
+```
+
+That starts a solo-only command deck on `127.0.0.1`, picks a free port,
+prints the real `http://127.0.0.1:<port>/` URL, opens your browser, and
+saves the campaign in an OS-standard data directory:
+
+- Linux: `$XDG_DATA_HOME/ec2` or `~/.local/share/ec2`
+- macOS: `~/Library/Application Support/EC2`
+- Windows: `%LOCALAPPDATA%\EC2` (fallback `~/EC2`)
+
+Pass `--no-browser` to skip opening a window, or `--port` / `--host` /
+`--data-dir` to override the defaults.
+
+The EC1 engine (`estcon`) is found automatically, in this order:
+
+1. `--estcon` or `EC2_ESTCON_PATH`, if you set it
+2. An already-installed `estcon` package (`pip install -e ../estcon` or `PYTHONPATH`)
+3. A sibling or local checkout: `../estcon`, `../esterian-conquest/estcon`,
+   `./estcon`, `~/estcon`, or `~/esterian-conquest/estcon`
+
+If it still cannot be found:
+
+```bash
+git clone https://github.com/cnystrom/estcon.git ../estcon
+# or
+pip install git+https://github.com/cnystrom/estcon.git
+```
+
+Normal web/server mode is unchanged (`python3 -m ec2` — Multiplayer included,
+default `127.0.0.1:8080`, data in `./.data/`). That is the mode used on
+olenska at `/ec2/`.
+
 ## Requirements
 
 - Python 3.11+ (3.12 / 3.13 fine)
-- The EC1 v2.3 engine on `PYTHONPATH` or at `EC2_ESTCON_PATH`
-  (directory that contains the `estcon` package — for example
-  `/workspace/esterian-conquest/estcon`)
+- The EC1 v2.3 engine (`estcon`). Auto-discovered from a sibling checkout,
+  or set `EC2_ESTCON_PATH` / `--estcon` to the directory that contains the
+  `estcon` package — for example `/workspace/esterian-conquest/estcon`
 - No other Python dependencies; the frontend is zero-build ES modules
-
-## Run locally
-
-```bash
-# from this repo
-export EC2_ESTCON_PATH=/workspace/esterian-conquest/estcon   # if it is not already importable
-python3 -m ec2 --host 127.0.0.1 --port 8080
-```
-
-Then open http://127.0.0.1:8080/ or http://127.0.0.1:8080/ec2/
 
 Environment variables:
 

@@ -32,14 +32,41 @@ _MIGRATE_NAMES = (
     "CONQUEST.CFG", "RANKINGS.TXT", "rankings.txt",
 )
 
-# Places we look for the EC1 `estcon` package (the real rules engine).
-_ESTCON_CANDIDATES = (
-    os.environ.get("EC2_ESTCON_PATH", ""),
-    "/workspace/esterian-conquest/estcon",
-    str(ROOT_DIR.parent / "esterian-conquest" / "estcon"),
-    str(ROOT_DIR.parent.parent / "esterian-conquest" / "estcon"),
-    str(Path.home() / "esterian-conquest" / "estcon"),
-    str(Path.home() / "estcon"),
+
+def default_local_data_dir(
+    platform: str | None = None,
+    environ: dict | None = None,
+    home: str | Path | None = None,
+) -> Path:
+    """OS-appropriate persistent save directory used by `python3 -m ec2 --local`.
+
+    Windows: %LOCALAPPDATA%/EC2 (fallback ~/EC2)
+    macOS:   ~/Library/Application Support/EC2
+    Linux:   $XDG_DATA_HOME/ec2 or ~/.local/share/ec2
+    """
+    plat = sys.platform if platform is None else platform
+    env = os.environ if environ is None else environ
+    home_path = Path.home() if home is None else Path(home).expanduser()
+    if plat == "win32":
+        local = (env.get("LOCALAPPDATA") or "").strip()
+        if local:
+            return Path(local).expanduser() / "EC2"
+        return home_path / "EC2"
+    if plat == "darwin":
+        return home_path / "Library" / "Application Support" / "EC2"
+    xdg = (env.get("XDG_DATA_HOME") or "").strip()
+    if xdg:
+        return Path(xdg).expanduser() / "ec2"
+    return home_path / ".local" / "share" / "ec2"
+
+
+ESTCON_SETUP_HINT = (
+    "Cannot find the Esterian Conquest engine (estcon).\n"
+    "Install it with one of:\n"
+    "  git clone https://github.com/cnystrom/estcon.git ../estcon\n"
+    "  pip install git+https://github.com/cnystrom/estcon.git\n"
+    "Or pass --estcon / set EC2_ESTCON_PATH to the directory that contains "
+    "the `estcon` package."
 )
 
 
@@ -180,38 +207,125 @@ def _move_entries(src: Path, dest: Path):
         shutil.move(str(item), str(target))
 
 
-def find_estcon_root() -> Path | None:
+def _looks_like_estcon_root(path: Path) -> bool:
+    return (path / "estcon" / "__init__.py").is_file()
+
+
+def as_estcon_root(raw: str | Path) -> Path | None:
+    """Return the directory that *contains* the `estcon` package, or None."""
+    try:
+        path = Path(raw).expanduser().resolve()
+    except OSError:
+        return None
+    if _looks_like_estcon_root(path):
+        return path
+    # Allow passing the package directory itself (.../estcon/estcon).
+    if path.name == "estcon" and (path / "__init__.py").is_file():
+        parent = path.parent
+        if _looks_like_estcon_root(parent):
+            return parent
+    return None
+
+
+def estcon_search_paths(
+    repo_root: str | Path | None = None,
+    cwd: str | Path | None = None,
+    home: str | Path | None = None,
+) -> list[Path]:
+    """Candidate directories that may contain the `estcon` package."""
+    root = Path(repo_root) if repo_root is not None else ROOT_DIR
+    here = Path(cwd) if cwd is not None else Path.cwd()
+    home_path = Path(home) if home is not None else Path.home()
+    candidates = [
+        root.parent / "estcon",
+        root.parent / "esterian-conquest" / "estcon",
+        here / "estcon",
+        here.parent / "estcon",
+        here.parent / "esterian-conquest" / "estcon",
+        home_path / "estcon",
+        home_path / "esterian-conquest" / "estcon",
+        # Existing workspace layout: estcon lives two levels above this repo.
+        root.parent.parent / "esterian-conquest" / "estcon",
+    ]
+    seen: set[str] = set()
+    out: list[Path] = []
+    for cand in candidates:
+        key = str(cand)
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(cand)
+    return out
+
+
+def find_estcon_path(
+    explicit: str | Path | None = None,
+    environ: dict | None = None,
+    repo_root: str | Path | None = None,
+    cwd: str | Path | None = None,
+    home: str | Path | None = None,
+    try_import: bool = True,
+) -> Path:
+    """Locate the directory that contains the `estcon` package.
+
+    Search order:
+      1. An explicit `--estcon` / ``EC2_ESTCON_PATH`` value
+      2. An already-importable ``estcon`` package
+      3. Common sibling and local checkout locations
+    """
+    env = os.environ if environ is None else environ
+    if explicit is None:
+        explicit = (env.get("EC2_ESTCON_PATH") or "").strip() or None
+    if explicit:
+        root = as_estcon_root(explicit)
+        if root is None:
+            raise FileNotFoundError(
+                f"--estcon / EC2_ESTCON_PATH is set to {str(explicit)!r}, "
+                "but that path does not contain estcon/__init__.py.\n"
+                + ESTCON_SETUP_HINT
+            )
+        return root
+    if try_import:
+        try:
+            import estcon  # noqa: F401
+            return Path(estcon.__file__).resolve().parent.parent
+        except ImportError:
+            pass
+    for cand in estcon_search_paths(repo_root=repo_root, cwd=cwd, home=home):
+        root = as_estcon_root(cand)
+        if root is not None:
+            return root
+    raise FileNotFoundError(ESTCON_SETUP_HINT)
+
+
+def find_estcon_root(
+    explicit: str | Path | None = None,
+    environ: dict | None = None,
+    repo_root: str | Path | None = None,
+    cwd: str | Path | None = None,
+    home: str | Path | None = None,
+    try_import: bool = True,
+) -> Path | None:
     """Return the directory that contains the `estcon` package, if found."""
     try:
-        import estcon  # noqa: F401
-        return Path(estcon.__file__).resolve().parent.parent
-    except ImportError:
-        pass
-    for raw in _ESTCON_CANDIDATES:
-        if not raw:
-            continue
-        p = Path(raw).expanduser().resolve()
-        if (p / "estcon" / "state.py").is_file():
-            return p
-    return None
+        return find_estcon_path(
+            explicit=explicit,
+            environ=environ,
+            repo_root=repo_root,
+            cwd=cwd,
+            home=home,
+            try_import=try_import,
+        )
+    except FileNotFoundError:
+        return None
 
 
 def ensure_estcon() -> Path:
     """Make the EC1 engine importable. Raises FileNotFoundError if missing."""
-    try:
-        import estcon  # noqa: F401
-        return Path(estcon.__file__).resolve().parent.parent
-    except ImportError:
-        pass
-    root = find_estcon_root()
-    if root is None:
-        raise FileNotFoundError(
-            "Cannot find the Esterian Conquest engine (estcon). "
-            "Set EC2_ESTCON_PATH to the directory that contains the `estcon` package, "
-            "for example /workspace/esterian-conquest/estcon."
-        )
+    root = find_estcon_path()
     added = str(root)
-    if added not in sys.path:
-        sys.path.insert(0, added)
+    if added in sys.path:
+        sys.path.remove(added)
+    sys.path.insert(0, added)
     import estcon  # noqa: F401
     return root

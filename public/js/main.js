@@ -44,6 +44,7 @@ let targeting = null;
 let etaTimer = 0;
 let lobbyBrowser = null;
 let lobbyMeta = null; // public lobby payload when in a multiplayer game
+let localMode = false;
 
 function toast(msg) {
   ui.toast.hidden = false;
@@ -249,13 +250,31 @@ function leaveTargeting() {
   ui.target.hidden = true;
 }
 
+function applyLocalMode(enabled) {
+  localMode = !!enabled;
+  const tabs = $("start-tabs") || document.querySelector(".start-tabs");
+  if (tabs) tabs.hidden = localMode;
+  const tabMulti = $("tab-multi");
+  if (tabMulti) tabMulti.hidden = localMode;
+  if (localMode) {
+    if ($("solo-pane")) $("solo-pane").hidden = false;
+    if ($("multi-pane")) $("multi-pane").hidden = true;
+    const lobbyRoot = $("lobby-root");
+    if (lobbyRoot) lobbyRoot.hidden = true;
+    if (lobbyBrowser) lobbyBrowser.disabled = true;
+  } else if (lobbyBrowser) {
+    lobbyBrowser.disabled = false;
+  }
+}
+
 function setPlayTab(which) {
+  if (localMode) which = "solo";
   const solo = which !== "multi";
   $("tab-solo")?.setAttribute("aria-selected", solo ? "true" : "false");
   $("tab-multi")?.setAttribute("aria-selected", solo ? "false" : "true");
   if ($("solo-pane")) $("solo-pane").hidden = !solo;
   if ($("multi-pane")) $("multi-pane").hidden = solo;
-  if (!solo) lobbyBrowser?.refresh();
+  if (!solo && !localMode) lobbyBrowser?.refresh();
 }
 
 async function enterMultiplayer(lobby, seat) {
@@ -653,10 +672,13 @@ async function boot() {
 
   try {
     const status = await api.status();
+    applyLocalMode(!!status.local_mode);
     const params = new URLSearchParams(window.location.search);
     const gameQ = params.get("game");
     showStart(status);
-    if (gameQ) {
+    if (localMode) {
+      setPlayTab("solo");
+    } else if (gameQ) {
       setPlayTab("multi");
       await lobbyBrowser.refresh();
     } else {
@@ -664,7 +686,7 @@ async function boot() {
     }
   } catch (err) {
     showStart({ exists: false });
-    lobbyBrowser?.render();
+    if (!localMode) lobbyBrowser?.render();
     toast(err.message);
   }
 }

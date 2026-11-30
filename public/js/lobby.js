@@ -11,11 +11,13 @@ export class LobbyBrowser {
     this.lobbies = [];
     this.selected = null;
     this.tab = "list";
+    this.disabled = false;
     this.root.addEventListener("click", (e) => this._onClick(e));
     this.root.addEventListener("submit", (e) => this._onSubmit(e));
   }
 
   async refresh() {
+    if (this.disabled) return;
     try {
       const data = await api.listLobbies();
       this.lobbies = data.lobbies || [];
