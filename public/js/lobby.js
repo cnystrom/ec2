@@ -36,7 +36,7 @@ export class LobbyBrowser {
         <article class="lobby-card ${g.status}">
           <div class="lobby-head">
             <h3>${esc(g.name)}</h3>
-            <span class="muted">${esc(mode)} · ${g.players} empires · ${esc(status)}</span>
+            <span class="muted">${esc(mode)} · ${g.players} empires${g.size ? ` · ${g.size}×${g.size}` : ""} · ${esc(status)}</span>
           </div>
           <div class="seat-row">
             ${(g.seats || []).map((s) => `
@@ -56,14 +56,28 @@ export class LobbyBrowser {
         <label for="lobby-name">Game name
           <input id="lobby-name" name="name" maxlength="40" required placeholder="Weekend Campaign" autocomplete="off" spellcheck="false">
         </label>
-        <label for="lobby-players">Galaxy
-          <select id="lobby-players" name="players">
-            <option value="4" selected>4 empires · 18×18</option>
-            <option value="9">9 empires · 27×27</option>
-            <option value="16">16 empires · 36×36</option>
-            <option value="25">25 empires · 45×45</option>
-          </select>
-        </label>
+        <div class="field-row">
+          <label for="lobby-players">Number of Empires
+            <select id="lobby-players" name="players">
+              <option value="2">2</option>
+              <option value="4" selected>4</option>
+              <option value="6">6</option>
+              <option value="9">9</option>
+              <option value="12">12</option>
+              <option value="16">16</option>
+              <option value="20">20</option>
+              <option value="25">25</option>
+            </select>
+          </label>
+          <label for="lobby-galaxy">Galaxy Size
+            <select id="lobby-galaxy" name="galaxy_size">
+              <option value="18" selected>18×18 (Small)</option>
+              <option value="27">27×27 (Medium)</option>
+              <option value="36">36×36 (Large)</option>
+              <option value="45">45×45 (Huge)</option>
+            </select>
+          </label>
+        </div>
         <label for="lobby-mode">Turn mode
           <select id="lobby-mode" name="mode">
             <option value="ready" selected>Ready-Up — play when every human is ready</option>
@@ -173,6 +187,7 @@ export class LobbyBrowser {
         const body = {
           name: data.get("name"),
           players: Number(data.get("players")),
+          galaxy_size: Number(data.get("galaxy_size") || 18),
           mode: data.get("mode"),
           daily_time: data.get("daily_time"),
           empire_name: data.get("empire_name"),

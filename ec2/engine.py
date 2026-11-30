@@ -36,9 +36,25 @@ from estcon.formats import (  # noqa: E402
 from estcon.helptext import ROE_SCALE  # noqa: E402
 from estcon.game import SHIP_ATTR  # noqa: E402
 from estcon.maint import travel_years  # noqa: E402
-from estcon.state import GRID, MAX_FLEETS, fill_intel  # noqa: E402
+from estcon.state import (  # noqa: E402
+    GALAXY_SIZES, GRID, MAX_FLEETS, MAX_PLAYERS, MIN_PLAYERS,
+    default_galaxy_size, fill_intel, resolve_galaxy_size,
+)
 
 PLAYER_EMPIRE = 1
+EMPIRE_COUNTS = (2, 4, 6, 9, 12, 16, 20, 25)
+UNIT_SHORT = {
+    DD: "DD", CA: "CA", BB: "BB", SC: "SC", TT: "TT", ET: "ET",
+    SB: "SB", ARMY: "Arm", GB: "GB",
+}
+SHIP_REPORT_ORDER = (BB, CA, DD, SC, TT, ET)
+GALAXY_SIZE_LABELS = {
+    18: "18×18 (Small)",
+    27: "27×27 (Medium)",
+    36: "36×36 (Large)",
+    45: "45×45 (Huge)",
+}
+
 NAME_LIMIT = 20
 MAX_BODY_NAME = 40
 TAX_MIN, TAX_MAX = 0, 100
@@ -116,6 +132,61 @@ def _clean_name(value: Any, field: str = "name", limit: int | None = None) -> st
     if len(name) > cap:
         name = name[:cap]
     return name
+
+
+
+def parse_player_count(value: Any, default: int = 4) -> int:
+    if value is None or value == "":
+        return int(default)
+    try:
+        players = int(value)
+    except (TypeError, ValueError) as exc:
+        raise EngineError("Number of empires must be a whole number between 2 and 25.") from exc
+    if not (MIN_PLAYERS <= players <= MAX_PLAYERS):
+        raise EngineError("Games can have between 2 and 25 empires (the PLAYER.DAT limit).")
+    return players
+
+
+def parse_map_size(value: Any) -> int | None:
+    """Accept 36, '36', '36x36' or '36×36'. None means 'use the classic default'."""
+    if value is None or value == "":
+        return None
+    if isinstance(value, bool):
+        raise EngineError("Galaxy size must be 18×18, 27×27, 36×36 or 45×45.")
+    if isinstance(value, (int, float)):
+        size = int(value)
+    else:
+        raw = str(value).strip().lower().replace("×", "x").replace(" ", "")
+        if "x" in raw:
+            left, right = raw.split("x", 1)
+            if not (left.isdigit() and right.isdigit() and int(left) == int(right)):
+                raise EngineError("Galaxy size must be 18×18, 27×27, 36×36 or 45×45.")
+            size = int(left)
+        elif raw.isdigit():
+            size = int(raw)
+        else:
+            raise EngineError("Galaxy size must be 18×18, 27×27, 36×36 or 45×45.")
+    if size not in GALAXY_SIZES:
+        raise EngineError("Galaxy size must be 18×18 (Small), 27×27 (Medium), 36×36 (Large) or 45×45 (Huge).")
+    return size
+
+
+def ship_summary(ships: dict) -> str:
+    parts = []
+    for u in SHIP_REPORT_ORDER:
+        n = int((ships or {}).get(u) or (ships or {}).get(unit_key(u)) or 0)
+        if n:
+            parts.append(f"{n} {UNIT_SHORT[u]}")
+    return " · ".join(parts)
+
+
+def _size_error(exc: Exception) -> EngineError:
+    msg = str(exc)
+    if "between 2 and 25" in msg:
+        return EngineError("Games can have between 2 and 25 empires (the PLAYER.DAT limit).")
+    if "map size must be" in msg:
+        return EngineError("Galaxy size must be 18×18 (Small), 27×27 (Medium), 36×36 (Large) or 45×45 (Huge).")
+    return EngineError(msg)
 
 
 def parse_unit(value: Any) -> int:
@@ -243,12 +314,18 @@ class GameSession:
         difficulty: str = "classic",
         data_root: str | Path | None = None,
         handle: str = "PLAYER",
+        size: int | None = None,
+        map_size: int | None = None,
+        galaxy_size: int | None = None,
     ) -> "GameSession":
-        if players not in GRID:
-            raise EngineError(
-                "Galaxy size follows the EC1 rules: 4 empires (18×18), "
-                "9 (27×27), 16 (36×36) or 25 (45×45)."
-            )
+        players = parse_player_count(players)
+        try:
+            raw_size = size if size is not None else (map_size if map_size is not None else galaxy_size)
+            size = resolve_galaxy_size(players, parse_map_size(raw_size))
+        except EngineError:
+            raise
+        except (TypeError, ValueError) as exc:
+            raise _size_error(exc) from exc
         difficulty = (difficulty or "classic").strip().lower()
         if difficulty not in DIFFICULTIES:
             raise EngineError("Difficulty must be classic, easy, normal or hard.")
@@ -266,7 +343,7 @@ class GameSession:
             shutil.rmtree(game_path)
         game_path.mkdir(parents=True, exist_ok=True)
 
-        g = state.new_game(str(game_path), players=players, seed=seed)
+        g = state.new_game(str(game_path), players=players, seed=seed, size=size)
 
         # Claim empire #1 for the human player, the way first-time join does.
         pl = g.player(PLAYER_EMPIRE)
@@ -798,6 +875,11 @@ class GameSession:
             "eta": eta,
             "into_system": bool(into),
             "join_fleet": host,
+            "ship_summary": ship_summary(ships),
+            "idle": f.mission == 0,
+            "in_transit": bool(
+                f.mission and ((f.tx, f.ty) != (f.x, f.y) or (eta or 0) > 0)
+            ),
             "allowed_missions": [
                 mid for mid in range(16)
                 if R.mission_allowed(mid, ships, f.tt_loaded)
@@ -1130,12 +1212,15 @@ class GameSession:
             else:
                 status = "Alive" if alive else "Defeated"
                 relation = "enemy" if self.me().enemy(e) else "neutral"
+            prev_planets, prev_prod = self._prev_empire_stats(e)
             standings.append({
                 "id": e,
                 "year": self.g.year,
                 "name": pl.name,
                 "planets": int(pl.planets),
+                "planets_prev": prev_planets,
                 "production": int(round(pl.total_prod)),
+                "production_prev": prev_prod,
                 "status": status,
                 "relation": relation,
                 "yours": e == self.emp,
@@ -1204,67 +1289,262 @@ class GameSession:
                 pass
         return info
 
+
+    def _prev_empire_stats(self, emp: int) -> tuple[int, int]:
+        """Previous-year planet count and production from SETUP.DAT (EC1 rankings)."""
+        raw = self.g.setup.raw
+        idx = emp - 1
+        planets = raw[63 + idx]
+        prod = int.from_bytes(raw[13 + 2 * idx:15 + 2 * idx], "little")
+        if prod == 0xF000 or planets == 0xA0:
+            return 0, 0
+        return int(planets), int(prod)
+
+    def _home_xy(self):
+        pl = self.me()
+        if pl.home and 1 <= pl.home <= len(self.g.planets):
+            hp = self.g.planets[pl.home - 1]
+            return hp.x, hp.y
+        return 1, 1
+
+    def _planet_relation(self, it, p) -> str:
+        if it.owner == 0xFF:
+            return "unexplored"
+        if p.owner == self.emp or it.owner == self.emp:
+            return "yours"
+        if it.owner == 0:
+            return "unowned"
+        if self.me().enemy(it.owner):
+            return "enemy"
+        return "neutral"
+
+    def _planet_entry(self, p, pno: int) -> dict:
+        g, pl = self.g, self.me()
+        it = g.intel_for(self.emp, pno)
+        known = it.owner != 0xFF
+        hx, hy = self._home_xy()
+        entry = {
+            "x": p.x,
+            "y": p.y,
+            "id": pno,
+            "explored": known,
+            "visible": True,
+            "relation": self._planet_relation(it, p),
+            "seen_year": None if not known else (int(it.year) or None),
+            "range_from_home": round(R.distance(p.x, p.y, hx, hy), 3),
+        }
+        if not known:
+            entry.update({
+                "name": "Unexplored System",
+                "owner": None,
+                "owner_name": None,
+                "potential": None,
+                "production": None,
+                "yours": False,
+            })
+            return entry
+        owner = 0 if it.owner == 0 else int(it.owner)
+        entry.update({
+            "name": it.name if it.name and it.name not in ("UNKNOWN",) else (
+                p.name if p.owner == self.emp else ("Unowned" if owner == 0 else "Unknown")
+            ),
+            "owner": owner or 0,
+            "owner_name": (
+                g.player(owner).name if owner and 1 <= owner <= len(g.players) else
+                ("Unowned" if owner == 0 else "Unknown")
+            ),
+            "potential": None if it.potential == 0xFF else int(it.potential),
+            "production": None if it.raw[32] != 0xFF and it.production == 0 and p.owner != self.emp else (
+                int(round(p.production)) if p.owner == self.emp else (it.production if it.raw[32] == 0xFF or p.owner == self.emp else it.production)
+            ),
+            "yours": p.owner == self.emp,
+        })
+        # Scouted worlds only reveal armies/batteries when intel has a detailed report,
+        # matching EC1's "Info about a Planet" / Total Planet Database rules.
+        if p.owner != self.emp and it.raw[29] != 0xFF and it.year3:
+            entry["armies"] = int(it.armies)
+            entry["batteries"] = int(it.batteries)
+            if entry.get("production") is None:
+                entry["production"] = int(it.production)
+        if p.owner == self.emp:
+            cap, spent = self.spend_info(p)
+            queue = {unit_key(u): p.queued(u) for u in BUILD_UNITS}
+            dock = {unit_key(u): p.stardock(u) for u in (DD, CA, BB, SC, TT, ET, SB)}
+            entry.update({
+                "name": p.name,
+                "production": round(p.production, 3),
+                "stored": round(p.stored, 3),
+                "potential": p.potential,
+                "armies": p.armies,
+                "batteries": p.batteries,
+                "tax": pl.tax,
+                "has_base": bool(g.base_at(p.x, p.y, self.emp)),
+                "is_home": pno == pl.home,
+                "is_capital": pno == pl.capital,
+                "spend_cap": int(cap),
+                "spent": int(spent),
+                "left": int(cap - spent),
+                "queue": queue,
+                "stardock": dock,
+                "queue_count": sum(queue.values()),
+                "stardock_count": sum(dock.values()),
+                "stardock_summary": ship_summary({u: p.stardock(u) for u in SHIP_REPORT_ORDER}) or (
+                    f"{p.stardock(SB)} SB" if p.stardock(SB) else ""
+                ),
+                "queue_summary": " · ".join(
+                    f"{n} {UNIT_SHORT[u]}" for u in BUILD_UNITS if (n := p.queued(u))
+                ),
+                "efficiency": round(100 * p.production / max(1, p.potential), 1),
+            })
+        return entry
+
+    def _planet_entries(self) -> list[dict]:
+        return [self._planet_entry(p, pno) for pno, p in enumerate(self.g.planets, 1)]
+
+    def _empire_summary(self) -> dict:
+        g, pl = self.g, self.me()
+        own = g.owned(self.emp)
+        active = {unit_key(u): 0 for u in (DD, CA, BB, SC, TT, ET, SB)}
+        dock = dict(active)
+        for f in g.fleets_of(self.emp):
+            for u, n in f.ships().items():
+                active[unit_key(u)] += n
+        active[unit_key(SB)] = len(g.bases_of(self.emp))
+        for p in own:
+            for u in (DD, CA, BB, SC, TT, ET, SB):
+                dock[unit_key(u)] += p.stardock(u)
+        cur = sum(p.production for p in own)
+        pot = sum(p.potential for p in own)
+        pts = sum(p.stored for p in own)
+        active_players = [o for o in g.players if o.active]
+        rank_p = 1 + sum(1 for o in active_players if o.planets > pl.planets)
+        rank_c = 1 + sum(1 for o in active_players if o.total_prod > pl.total_prod)
+        return {
+            "id": self.emp,
+            "name": pl.name,
+            "tax": pl.tax,
+            "home": pl.home,
+            "capital": pl.capital,
+            "planets": len(own),
+            "fleets": len(g.fleets_of(self.emp)),
+            "bases": len(g.bases_of(self.emp)),
+            "production": round(cur, 3),
+            "potential": int(pot),
+            "stored": round(pts, 3),
+            "efficiency": round(100 * cur / max(1, pot), 1),
+            "rank_planets": rank_p,
+            "rank_planets_label": state.ordinal(rank_p),
+            "rank_production": rank_c,
+            "rank_production_label": state.ordinal(rank_c),
+            "max_fleets": MAX_FLEETS,
+            "fleet_base_count": g.live_fleet_count(self.emp),
+            "ships_active": active,
+            "ships_dock": dock,
+            "armies": sum(p.armies for p in own),
+            "batteries": sum(p.batteries for p in own),
+            "autopilot": bool(pl.autopilot),
+            "difficulty": self.meta.get("difficulty") or ec_config.difficulty(str(self.game_path)),
+            "seed": self.meta.get("seed"),
+            "size": g.size,
+            "players": g.nplayers,
+        }
+
+    def _ranking_rows(self) -> list[dict]:
+        rows = []
+        active = [o for o in self.g.players if o.active]
+        for e, other in enumerate(self.g.players, 1):
+            prev_planets, prev_prod = self._prev_empire_stats(e)
+            rank_p = 1 + sum(1 for o in active if o.planets > other.planets)
+            rank_c = 1 + sum(1 for o in active if o.total_prod > other.total_prod)
+            alive = bool(other.planets or self.g.fleets_of(e))
+            if e == self.emp:
+                status = "Alive"
+                relation = "you"
+            else:
+                status = "Alive" if alive else "Defeated"
+                relation = "enemy" if self.me().enemy(e) else "neutral"
+            rows.append({
+                "id": e,
+                "name": other.name,
+                "yours": e == self.emp,
+                "rogue": other.active == dropin.ROGUE,
+                "active": bool(other.active),
+                "planets": int(other.planets),
+                "planets_prev": prev_planets,
+                "production": int(round(other.total_prod)),
+                "production_prev": prev_prod,
+                "rank_planets": rank_p,
+                "rank_production": rank_c,
+                "status": status,
+                "relation": relation,
+                "emblem": emblem_key(e, yours=(e == self.emp), name=other.name),
+            })
+        return rows
+
+    def command_reports(self) -> dict:
+        """Structured EC1-matching reports for the Command Reports drawer.
+
+        Only the player's own fleets, worlds and starbases are listed in the
+        command sections. The planet database uses the same fog-of-war intel
+        as EC1. Hidden AI strategies are never included.
+        """
+        planets = self._planet_entries()
+        fleets = [self._fleet_view(f) for f in self.g.fleets_of(self.emp)]
+        bases = [self._base_view(b) for b in self.g.bases_of(self.emp)]
+        worlds = [p for p in planets if p.get("yours")]
+        summary = self._empire_summary()
+        rankings = self._ranking_rows()
+        return {
+            "year": self.g.year,
+            "size": self.g.size,
+            "players": self.g.nplayers,
+            "empire": summary,
+            "fleets": fleets,
+            "worlds": worlds,
+            "starbases": bases,
+            "database": planets,
+            "rankings": rankings,
+            "counts": {
+                "fleets": len(fleets),
+                "worlds": len(worlds),
+                "starbases": len(bases),
+                "known": sum(1 for p in planets if p.get("explored")),
+                "empires": len(rankings),
+            },
+            "catalog": [
+                {"id": "empire_summary", "tab": "empire", "name": "General Info / Empire Summary",
+                 "ec1": "Main Menu D / General S,P — Detailed Empire Report, Status, Profile"},
+                {"id": "brief_empire", "tab": "worlds", "name": "Brief Empire Report",
+                 "ec1": "Main Menu B — Brief Planet List + Brief Fleet List"},
+                {"id": "brief_worlds", "tab": "worlds", "name": "Brief Planet Report",
+                 "ec1": "Planet Menu P — name, location, current/max production, points, armies, batteries"},
+                {"id": "detailed_worlds", "tab": "worlds", "name": "Detailed Planet Report",
+                 "ec1": "Planet Menu D — production, stored, stardock, build queue"},
+                {"id": "build_stardock", "tab": "worlds", "name": "Planet Build / Commission / Stardock Report",
+                 "ec1": "Build Menu L + Planet Detail stardock and queue"},
+                {"id": "brief_fleets", "tab": "fleets", "name": "Brief Fleet Report",
+                 "ec1": "Fleet Menu B — fleet #, location, destination, mission, speed, ROE, ships"},
+                {"id": "detailed_fleets", "tab": "fleets", "name": "Detailed / Full Fleet Report",
+                 "ec1": "Fleet Menu F,R — full composition, ETA, armies aboard"},
+                {"id": "fleet_location", "tab": "fleets", "name": "Fleet Location / ETA Report",
+                 "ec1": "Fleet Menu E + location columns — idle vs in-transit with ETA"},
+                {"id": "starbases", "tab": "starbases", "name": "Starbase Report",
+                 "ec1": "Starbase Menu S,R — number, location, destination, orders"},
+                {"id": "planet_database", "tab": "database", "name": "Total Planet Database",
+                 "ec1": "Main Menu T — all known/scouted worlds, filters and sorts"},
+                {"id": "rankings", "tab": "rankings", "name": "Rankings / Other Empires",
+                 "ec1": "General Menu O — ID, planets, production, previous year, status"},
+                {"id": "diplomacy", "tab": "rankings", "name": "Enemy / Diplomacy Status",
+                 "ec1": "General Menu E — also the Diplomacy & Intel drawer"},
+                {"id": "turn_results", "tab": "empire", "name": "Turn Results / Messages",
+                 "ec1": "General Menu R — also the Turn Report and Diplomacy drawers"},
+            ],
+        }
+
     def view(self) -> dict:
         g = self.g
         pl = self.me()
-        planets = []
-        for pno, p in enumerate(g.planets, 1):
-            it = g.intel_for(self.emp, pno)
-            known = it.owner != 0xFF
-            entry = {
-                "x": p.x,
-                "y": p.y,
-                "id": pno,
-                "explored": known,
-                "visible": True,
-            }
-            if not known:
-                entry.update({
-                    "name": "Unexplored System",
-                    "owner": None,
-                    "owner_name": None,
-                    "potential": None,
-                    "production": None,
-                    "yours": False,
-                })
-            else:
-                owner = 0 if it.owner == 0 else int(it.owner)
-                entry.update({
-                    "name": it.name if it.name and it.name not in ("UNKNOWN",) else (
-                        p.name if p.owner == self.emp else ("Unowned" if owner == 0 else "Unknown")
-                    ),
-                    "owner": owner or 0,
-                    "owner_name": (
-                        g.player(owner).name if owner and 1 <= owner <= len(g.players) else
-                        ("Unowned" if owner == 0 else "Unknown")
-                    ),
-                    "potential": None if it.potential == 0xFF else int(it.potential),
-                    "production": None if it.raw[32] != 0xFF and it.production == 0 and p.owner != self.emp else (
-                        int(round(p.production)) if p.owner == self.emp else (it.production if it.raw[32] == 0xFF or p.owner == self.emp else it.production)
-                    ),
-                    "yours": p.owner == self.emp,
-                })
-            if p.owner == self.emp:
-                cap, spent = self.spend_info(p)
-                entry.update({
-                    "name": p.name,
-                    "production": round(p.production, 3),
-                    "stored": round(p.stored, 3),
-                    "potential": p.potential,
-                    "armies": p.armies,
-                    "batteries": p.batteries,
-                    "tax": pl.tax,
-                    "has_base": bool(g.base_at(p.x, p.y, self.emp)),
-                    "is_home": pno == pl.home,
-                    "is_capital": pno == pl.capital,
-                    "spend_cap": int(cap),
-                    "spent": int(spent),
-                    "left": int(cap - spent),
-                    "queue": {unit_key(u): p.queued(u) for u in BUILD_UNITS},
-                    "stardock": {unit_key(u): p.stardock(u) for u in (DD, CA, BB, SC, TT, ET, SB)},
-                })
-            planets.append(entry)
-
+        planets = self._planet_entries()
         fleets = [self._fleet_view(f) for f in g.fleets_of(self.emp)]
         bases = [self._base_view(b) for b in g.bases_of(self.emp)]
         diplo = self.diplomacy()
@@ -1272,48 +1552,38 @@ class GameSession:
         stored_battles = self._visible_battles(load_battles(self.game_path))
 
         empires = []
-        for e, other in enumerate(g.players, 1):
+        for row in self._ranking_rows():
             empires.append({
-                "id": e,
-                "name": other.name,
-                "yours": e == self.emp,
-                "rogue": other.active == dropin.ROGUE,
-                "active": bool(other.active),
-                "planets": other.planets,
-                "production": other.total_prod,
+                "id": row["id"],
+                "name": row["name"],
+                "yours": row["yours"],
+                "rogue": row["rogue"],
+                "active": row["active"],
+                "planets": row["planets"],
+                "planets_prev": row["planets_prev"],
+                "production": row["production"],
+                "production_prev": row["production_prev"],
+                "rank_planets": row["rank_planets"],
+                "rank_production": row["rank_production"],
                 "status": (
-                    "you" if e == self.emp else
-                    ("rogue" if other.active == dropin.ROGUE else
-                     ("alive" if other.active else "idle"))
+                    "you" if row["yours"] else
+                    ("rogue" if row["rogue"] else
+                     ("alive" if row["active"] else "idle"))
                 ),
-                "relation": (
-                    "you" if e == self.emp else
-                    ("enemy" if pl.enemy(e) else "neutral")
-                ),
-                "emblem": emblem_key(e, yours=(e == self.emp), name=other.name),
+                "relation": ("you" if row["yours"] else row["relation"]),
+                "emblem": row["emblem"],
             })
 
         reports = attach_battle_ids(self.reports(), stored_battles)
         turn = self.turn_info()
+        empire = self._empire_summary()
         return {
             "product": "Esterian Conquest 2",
             "phase": 3,
             "year": g.year,
             "size": g.size,
             "players": g.nplayers,
-            "empire": {
-                "id": self.emp,
-                "name": pl.name,
-                "tax": pl.tax,
-                "home": pl.home,
-                "capital": pl.capital,
-                "planets": len(g.owned(self.emp)),
-                "fleets": len(fleets),
-                "bases": len(bases),
-                "production": sum(p.production for p in g.owned(self.emp)),
-                "difficulty": self.meta.get("difficulty") or ec_config.difficulty(str(self.game_path)),
-                "seed": self.meta.get("seed"),
-            },
+            "empire": empire,
             "empires": empires,
             "planets": planets,
             "fleets": fleets,
@@ -1327,6 +1597,7 @@ class GameSession:
             "game_id": self.game_id,
             "turn": turn,
         }
+
 
 
 def catalog() -> dict:
@@ -1351,7 +1622,7 @@ def catalog() -> dict:
             "speed": SHIP_SPEED.get(u),
             "is_ship": u in SHIP_UNITS,
         })
-    sizes = [
+    classic = [
         {"players": n, "size": GRID[n], "label": f"{n} empires · {GRID[n]}×{GRID[n]} galaxy"}
         for n in sorted(GRID)
     ]
@@ -1360,7 +1631,9 @@ def catalog() -> dict:
         "missions": missions,
         "roe": [{"value": i, "label": ROE_LABELS[i]} for i in range(11)],
         "roe_help": list(ROE_SCALE),
-        "galaxy_sizes": sizes,
+        "empire_counts": [{"players": n, "label": f"{n} empires"} for n in EMPIRE_COUNTS],
+        "galaxy_sizes": [{"size": n, "label": GALAXY_SIZE_LABELS[n]} for n in GALAXY_SIZES],
+        "classic_pairings": classic,
         "difficulties": list(DIFFICULTIES),
         "roe_note": (
             "A fleet in a system you own always defends, regardless of its ROE. "

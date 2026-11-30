@@ -75,7 +75,8 @@ class SmokeTest(DataTest):
                 self.assertGreater(len(body), 100, msg=path)
 
             # Phase 3 audio + lobby modules, including under /ec2/.
-            for path in ("/js/audio.js", "/ec2/js/audio.js", "/js/lobby.js", "/ec2/js/lobby.js"):
+            for path in ("/js/audio.js", "/ec2/js/audio.js", "/js/lobby.js", "/ec2/js/lobby.js",
+                         "/js/roster.js", "/ec2/js/roster.js"):
                 status, ctype, body = pull(path)
                 self.assertEqual(status, 200, msg=path)
                 self.assertGreater(len(body), 100, msg=path)

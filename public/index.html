@@ -29,14 +29,14 @@
           <span class="lbl">Year</span>
           <span id="hud-year" class="val amber">—</span>
         </div>
-        <div class="stat">
+        <button type="button" class="stat action" id="btn-hud-empire" title="Open empire overview">
           <span class="lbl">Empire</span>
           <span id="hud-empire" class="val">—</span>
-        </div>
-        <div class="stat">
+        </button>
+        <button type="button" class="stat action" id="btn-hud-worlds" title="Open worlds report">
           <span class="lbl">Worlds</span>
           <span id="hud-worlds" class="val">—</span>
-        </div>
+        </button>
         <div class="stat">
           <span class="lbl">Tax</span>
           <span id="hud-tax" class="val">—</span>
@@ -54,6 +54,7 @@
         <button type="button" id="btn-ready" class="btn ghost" hidden>Ready Up</button>
         <button type="button" id="btn-run-turn" class="btn ghost" hidden>Run Turn Now</button>
         <button type="button" id="btn-diplomacy" class="btn ghost" aria-expanded="false" aria-controls="diplomacy-drawer">Diplomacy &amp; Intel <span id="mail-badge" class="badge" hidden></span></button>
+        <button type="button" id="btn-roster" class="btn ghost" aria-expanded="false" aria-controls="roster-drawer" title="Command Reports (R)">Reports</button>
         <button type="button" id="btn-reports" class="btn ghost" aria-expanded="false" aria-controls="report-drawer">Turn Report</button>
         <button type="button" id="btn-end-turn" class="btn primary">End Turn</button>
         <button type="button" id="btn-mute" class="btn ghost" aria-pressed="false" aria-label="Mute sound">Mute</button>
@@ -95,6 +96,14 @@
       </header>
       <div id="diplomacy-body" class="report-body"></div>
     </section>
+
+    <section id="roster-drawer" class="report-drawer roster-drawer" hidden>
+      <header class="report-head">
+        <h2>Command Reports</h2>
+        <button type="button" id="btn-close-roster" class="icon-btn" title="Close" aria-label="Close command reports">×</button>
+      </header>
+      <div id="roster-body" class="report-body"></div>
+    </section>
   </div>
 
   <div id="battle-modal" hidden></div>
@@ -125,14 +134,28 @@
         <label for="solo-home">Homeworld name
           <input id="solo-home" name="homeworld_name" maxlength="20" placeholder="Homeworld" autocomplete="off" spellcheck="false">
         </label>
-        <label>Galaxy
-          <select name="players">
-            <option value="4" selected>4 empires · 18×18</option>
-            <option value="9">9 empires · 27×27</option>
-            <option value="16">16 empires · 36×36</option>
-            <option value="25">25 empires · 45×45</option>
-          </select>
-        </label>
+        <div class="field-row">
+          <label for="solo-empires">Number of Empires
+            <select id="solo-empires" name="players">
+              <option value="2">2</option>
+              <option value="4" selected>4</option>
+              <option value="6">6</option>
+              <option value="9">9</option>
+              <option value="12">12</option>
+              <option value="16">16</option>
+              <option value="20">20</option>
+              <option value="25">25</option>
+            </select>
+          </label>
+          <label for="solo-galaxy">Galaxy Size
+            <select id="solo-galaxy" name="galaxy_size">
+              <option value="18" selected>18×18 (Small)</option>
+              <option value="27">27×27 (Medium)</option>
+              <option value="36">36×36 (Large)</option>
+              <option value="45">45×45 (Huge)</option>
+            </select>
+          </label>
+        </div>
         <label>Difficulty
           <select name="difficulty">
             <option value="classic" selected>Classic</option>

@@ -456,7 +456,7 @@ class ExtraPhase3Tests(DataTest):
 
     def test_create_rejects_bad_mode_and_size(self):
         with self.assertRaises(Exception):
-            lobby.create_lobby(self.data, name="Nope", players=5, mode="ready",
+            lobby.create_lobby(self.data, name="Nope", players=26, mode="ready",
                                host_empire="H", host_pin="pin-host")
         with self.assertRaises(Exception):
             lobby.create_lobby(self.data, name="Nope", players=4, mode="weekly",

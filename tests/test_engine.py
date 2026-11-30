@@ -36,14 +36,18 @@ class NewGameTests(DataTest):
         self.assertEqual(len(view["fleets"]), 4)
         self.assertIn("catalog", view)
 
-    def test_galaxy_size_tied_to_empire_count(self):
+    def test_omitted_galaxy_size_follows_classic_pairing(self):
         sess = GameSession.new_game("A", players=9, seed=1, data_root=self.data)
         self.assertEqual(sess.g.size, 27)
         self.assertEqual(sess.g.nplayers, 9)
 
-    def test_rejects_illegal_player_count(self):
+    def test_rejects_illegal_player_count_and_size(self):
         with self.assertRaises(EngineError):
-            GameSession.new_game("A", players=5, data_root=self.data)
+            GameSession.new_game("A", players=1, data_root=self.data)
+        with self.assertRaises(EngineError):
+            GameSession.new_game("A", players=26, data_root=self.data)
+        with self.assertRaises(EngineError):
+            GameSession.new_game("A", players=4, galaxy_size=20, data_root=self.data)
 
     def test_status_and_continue(self):
         self.assertFalse(GameSession.exists(self.data))

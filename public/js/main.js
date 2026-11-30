@@ -4,6 +4,7 @@ import { StarMap, drawMinimap } from "./map.js";
 import { CommandPanel } from "./panel.js";
 import { TurnReport } from "./report.js";
 import { DiplomacyPanel } from "./diplomacy.js";
+import { CommandRoster } from "./roster.js";
 import { BattleReplay } from "./battle.js";
 import * as audio from "./audio.js";
 import { LobbyBrowser } from "./lobby.js";
@@ -36,6 +37,7 @@ let map = null;
 let panel = null;
 let report = null;
 let diplomacy = null;
+let roster = null;
 let battle = null;
 let assets = null;
 let targeting = null;
@@ -96,11 +98,21 @@ function syncMuteButton() {
 function syncSheets() {
   const reportOpen = report && !report.root.hidden;
   const dipOpen = diplomacy && !diplomacy.root.hidden;
-  ui.app.classList.toggle("sheet-open", !!(reportOpen || dipOpen));
+  const rosterOpen = roster && !roster.root.hidden;
+  ui.app.classList.toggle("sheet-open", !!(reportOpen || dipOpen || rosterOpen));
   const rb = $("btn-reports");
   const db = $("btn-diplomacy");
+  const ro = $("btn-roster");
   if (rb) rb.setAttribute("aria-expanded", reportOpen ? "true" : "false");
   if (db) db.setAttribute("aria-expanded", dipOpen ? "true" : "false");
+  if (ro) ro.setAttribute("aria-expanded", rosterOpen ? "true" : "false");
+}
+
+function closeSheets() {
+  report?.close();
+  diplomacy?.close();
+  roster?.close();
+  syncSheets();
 }
 
 function renderLobbyHud() {
@@ -212,6 +224,7 @@ async function refresh(sel) {
   if (sel) panel.setSelection(sel);
   panel.setState(state);
   diplomacy?.setState(state);
+  roster?.setState(state);
   if (report) report.battles = state.battles || report.battles;
   await refreshLobby();
   renderHud();
@@ -327,6 +340,12 @@ async function boot() {
       map.select(sel);
       if (sel.x != null) map.jumpTo(sel.x, sel.y);
     },
+    onOpenRoster: () => {
+      report?.close();
+      diplomacy?.close();
+      roster?.open(state, "fleets");
+      syncSheets();
+    },
   });
   report = new TurnReport({
     root: $("report-drawer"),
@@ -347,6 +366,16 @@ async function boot() {
     body: $("diplomacy-body"),
     onToast: toast,
     onRefresh: () => refresh(panel.selection),
+    onToggle: () => syncSheets(),
+  });
+  roster = new CommandRoster({
+    root: $("roster-drawer"),
+    body: $("roster-body"),
+    onJump: (sel) => {
+      if (!sel) return;
+      map.select(sel);
+      if (sel.x != null) map.jumpTo(sel.x, sel.y);
+    },
     onToggle: () => syncSheets(),
   });
   battle = new BattleReplay({ root: $("battle-modal"), assets });
@@ -426,16 +455,43 @@ async function boot() {
   $("btn-center-home").onclick = () => map.centerHome();
   $("btn-reports").onclick = () => {
     diplomacy.close();
+    roster?.close();
     report.toggle(state?.reports, state?.unnamed_worlds, state?.battles);
     syncSheets();
   };
   $("btn-close-report").onclick = () => { report.close(); syncSheets(); };
   $("btn-diplomacy").onclick = () => {
     report.close();
+    roster?.close();
     diplomacy.toggle(state);
     syncSheets();
   };
   $("btn-close-diplomacy").onclick = () => { diplomacy.close(); syncSheets(); };
+  if ($("btn-roster")) {
+    $("btn-roster").onclick = () => {
+      report.close();
+      diplomacy.close();
+      roster.toggle(state);
+      syncSheets();
+    };
+  }
+  if ($("btn-close-roster")) $("btn-close-roster").onclick = () => { roster.close(); syncSheets(); };
+  if ($("btn-hud-empire")) {
+    $("btn-hud-empire").onclick = () => {
+      if (!state) return;
+      map.clearSelection();
+      panel.setSelection(null);
+    };
+  }
+  if ($("btn-hud-worlds")) {
+    $("btn-hud-worlds").onclick = () => {
+      if (!state) return;
+      report.close();
+      diplomacy.close();
+      roster.open(state, "worlds");
+      syncSheets();
+    };
+  }
   $("btn-end-turn").onclick = async () => {
     if (!state || api.getActiveGame()) return;
     ui.endTurn.disabled = true;
@@ -506,8 +562,16 @@ async function boot() {
       if (battle && !battle.root.hidden) { battle.close(); return; }
       if (report && !report.root.hidden) { report.close(); syncSheets(); return; }
       if (diplomacy && !diplomacy.root.hidden) { diplomacy.close(); syncSheets(); return; }
+      if (roster && !roster.root.hidden) { roster.close(); syncSheets(); return; }
       if (targeting) { leaveTargeting(); return; }
       if (ui.start && !ui.start.hidden) return;
+      return;
+    }
+    if ((e.key === "r" || e.key === "R") && state && !(ui.start && !ui.start.hidden)) {
+      report?.close();
+      diplomacy?.close();
+      roster?.toggle(state);
+      syncSheets();
       return;
     }
     if (e.key === "+" || e.key === "=") map.zoomBy(1.15);
@@ -549,6 +613,7 @@ async function boot() {
       empire_name: String(fd.get("empire_name") || "").trim(),
       homeworld_name: String(fd.get("homeworld_name") || "").trim() || "Homeworld",
       players: Number(fd.get("players") || 4),
+      galaxy_size: Number(fd.get("galaxy_size") || fd.get("map_size") || 18),
       difficulty: String(fd.get("difficulty") || "classic"),
     };
     if (seedRaw) body.seed = Number(seedRaw);
@@ -562,6 +627,7 @@ async function boot() {
       map.setState(state);
       panel.setState(state);
       panel.setSelection(null);
+      roster?.setState(state);
       renderHud();
       drawMinimap(ui.minimap, map);
       hideStart();

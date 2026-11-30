@@ -98,7 +98,7 @@ class HiddenFromApiTests(CookieClient):
         self.assertEqual(len(cfg(game_path)["ai_strategies"]), 3)
         assert_hidden(self, state)
         for route in ("/api/status", "/api/game/state", "/api/game", "/api/game/diplomacy",
-                      "/api/game/battles", "/api/lobbies"):
+                      "/api/game/battles", "/api/game/reports", "/api/lobbies"):
             status, _, body = self.get(route)
             self.assertEqual(status, 200, route)
             assert_hidden(self, body)

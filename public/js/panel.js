@@ -2,17 +2,19 @@
 
 import * as api from "./api.js";
 import { flagshipKind } from "./assets.js";
+import { isFleetIdle, objectsInSector, shipSummary } from "./roster.js";
 
 const UNIT_ORDER = ["scout", "destroyer", "cruiser", "battleship", "transport", "etac", "starbase", "army", "battery"];
 
 export class CommandPanel {
-  constructor({ root, onOrderMode, onToast, onRefresh, onSelectFleet, assets }) {
+  constructor({ root, onOrderMode, onToast, onRefresh, onSelectFleet, onOpenRoster, assets }) {
     this.root = root;
     this.assets = assets;
     this.onOrderMode = onOrderMode;
     this.onToast = onToast;
     this.onRefresh = onRefresh;
     this.onSelectFleet = onSelectFleet;
+    this.onOpenRoster = onOpenRoster;
     this.state = null;
     this.selection = null;
     this.root.addEventListener("input", (e) => this._onInput(e));
@@ -43,20 +45,38 @@ export class CommandPanel {
     }
     if (sel.type === "fleet") {
       const f = st.fleets.find((x) => x.number === sel.number);
-      this.root.innerHTML = f ? this._fleetHTML(st, f) : `<p class="muted">Fleet not found.</p>`;
+      this.root.innerHTML = this._withStrip(st, sel, f ? this._fleetHTML(st, f) : `<p class="muted">Fleet not found.</p>`);
       return;
     }
     if (sel.type === "starbase") {
       const b = (st.bases || []).find((x) => x.number === sel.number);
-      this.root.innerHTML = b ? this._starbaseHTML(st, b) : `<p class="muted">Starbase not found.</p>`;
+      this.root.innerHTML = this._withStrip(st, sel, b ? this._starbaseHTML(st, b) : `<p class="muted">Starbase not found.</p>`);
       return;
     }
     const planet = st.planets.find((p) => p.x === sel.x && p.y === sel.y);
     if (planet) {
-      this.root.innerHTML = this._planetHTML(st, planet);
+      this.root.innerHTML = this._withStrip(st, sel, this._planetHTML(st, planet));
       return;
     }
-    this.root.innerHTML = this._sectorHTML(st, sel);
+    this.root.innerHTML = this._withStrip(st, sel, this._sectorHTML(st, sel));
+  }
+
+  _withStrip(st, sel, html) {
+    return (this._sectorStrip(st, sel) || "") + html;
+  }
+
+  _sectorStrip(st, sel) {
+    if (!sel || sel.x == null || sel.y == null) return "";
+    const items = objectsInSector(st, sel.x, sel.y);
+    if (items.length < 2) return "";
+    const pills = items.map((it) => {
+      const active = it.type === sel.type && (it.type === "planet" || Number(it.number) === Number(sel.number));
+      let data = `data-jump="${it.x},${it.y}"`;
+      if (it.type === "fleet") data = `data-act="select-fleet" data-fleet="${it.number}" data-x="${it.x}" data-y="${it.y}"`;
+      if (it.type === "starbase") data = `data-act="select-base" data-base="${it.number}" data-x="${it.x}" data-y="${it.y}"`;
+      return `<button type="button" class="btn slim sector-pill${active ? " active" : ""}" ${data}>${esc(it.label)}</button>`;
+    }).join("");
+    return `<div class="sector-switcher"><div class="kicker">In Sector (${sel.x},${sel.y})</div><div class="row">${pills}</div></div>`;
   }
 
   _empireSummary(st) {
@@ -77,10 +97,28 @@ export class CommandPanel {
       <hr class="divider">
       <h3>Your worlds</h3>
       ${worlds.map((p) => `
-        <button type="button" class="btn wide" data-jump="${p.x},${p.y}" style="margin-bottom:6px;text-align:left">
+        <button type="button" class="btn wide roster-item" data-jump="${p.x},${p.y}">
           ${esc(p.name)} <span class="coords">(${p.x},${p.y})</span>
-        </button>`).join("")}
-      <p class="muted">Select a sector, world, or fleet badge on the map.</p>
+        </button>`).join("") || `<p class="muted">You own no worlds.</p>`}
+      <h3>Your fleets</h3>
+      ${(st.fleets || []).map((f) => {
+        const idle = isFleetIdle(f);
+        const summary = f.ship_summary || shipSummary(f.ships);
+        const mission = idle ? "Idle" : (f.order_text || f.mission_name || "On mission");
+        return `
+        <button type="button" class="btn wide roster-item" data-act="select-fleet" data-fleet="${f.number}" data-x="${f.x}" data-y="${f.y}">
+          <span>Fleet ${f.number} <span class="coords">(${f.x},${f.y})</span></span>
+          <span class="muted">${esc(summary)}</span>
+          <span class="${idle ? "idle-badge" : "muted"}">${esc(mission)}</span>
+        </button>`;
+      }).join("") || `<p class="muted">No fleets in commission.</p>`}
+      ${(st.bases || []).length ? `<h3>Your starbases</h3>` + (st.bases || []).map((b) => `
+        <button type="button" class="btn wide roster-item" data-act="select-base" data-base="${b.number}" data-x="${b.x}" data-y="${b.y}">
+          Starbase ${b.number} <span class="coords">(${b.x},${b.y})</span>
+          <span class="muted">${esc(b.order_text || "")}</span>
+        </button>`).join("") : ""}
+      <button type="button" class="btn primary wide" data-act="open-roster" style="margin-top:12px">Open Full Roster</button>
+      <p class="muted">Or select a sector, world, or fleet badge on the map.</p>
     `;
   }
 
@@ -434,6 +472,10 @@ export class CommandPanel {
         await api.transferShips(Number(btn.dataset.fleet), Number(btn.dataset.host), ships);
         this.onToast("Ships transferred.");
         await this.onRefresh();
+      } else if (act === "select-fleet") {
+        this.onSelectFleet?.({ type: "fleet", number: Number(btn.dataset.fleet), x: Number(btn.dataset.x), y: Number(btn.dataset.y) });
+      } else if (act === "open-roster") {
+        this.onOpenRoster?.();
       } else if (act === "select-base") {
         this.onSelectFleet?.({ type: "starbase", number: Number(btn.dataset.base), x: Number(btn.dataset.x), y: Number(btn.dataset.y) });
       } else if (act === "base-move") {

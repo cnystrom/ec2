@@ -548,3 +548,53 @@ button, .btn, .icon-btn, .map-controls button, .hud-actions .btn, .stepper butto
 }
 
 .start-title { font-family: var(--font-display); font-weight: 700; letter-spacing: 0.12em; margin: 0 0 0.4rem; text-transform: uppercase; font-size: 2.1rem; text-wrap: balance; }
+
+
+/* Command Reports, roster lists, and stacked-sector switcher */
+.field-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.stat.action {
+  background: transparent; border: 0; padding: 2px 4px; margin: 0;
+  border-radius: 8px; font: inherit; color: inherit; text-align: left; cursor: pointer;
+}
+.stat.action:hover .val, .stat.action:focus-visible .val { color: var(--cyan); }
+.roster-drawer { z-index: 8; }
+.roster-tabs { flex-wrap: wrap; }
+.filter-pills { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; }
+.filter-pills .btn.active {
+  background: rgba(56,232,255,0.16);
+  border-color: var(--cyan);
+  color: var(--cyan);
+}
+table.roster-table { font-variant-numeric: tabular-nums; }
+table.roster-table tbody tr.roster-row { cursor: pointer; }
+table.roster-table tbody tr.roster-row:hover { background: rgba(56,232,255,0.08); }
+.mission-idle, .idle-badge { color: var(--amber); font-weight: 600; }
+.idle-badge {
+  display: inline-block; margin-left: 6px; padding: 1px 7px;
+  border: 1px solid var(--amber); border-radius: 999px;
+  font-size: 0.72rem; letter-spacing: 0.06em; text-transform: uppercase;
+}
+.dock-badge {
+  display: inline-block; margin-left: 6px; padding: 1px 7px;
+  border: 1px solid var(--amber); border-radius: 999px;
+  color: var(--amber); font-size: 0.72rem; letter-spacing: 0.06em;
+  text-transform: uppercase; white-space: nowrap;
+}
+.sector-switcher {
+  margin: 0 0 14px; padding-bottom: 10px;
+  border-bottom: 1px solid rgba(56,232,255,0.14);
+}
+.sector-switcher .kicker { margin-bottom: 6px; }
+.sector-pill.active {
+  border-color: var(--amber); color: var(--amber);
+  background: rgba(255,179,71,0.12);
+}
+.btn.roster-item {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 2px;
+  margin-bottom: 6px; text-align: left;
+}
+.db-empire-filter { max-width: 260px; margin: 0 0 10px; }
+@media (max-width: 880px) {
+  .field-row { grid-template-columns: 1fr; }
+  .roster-drawer { right: 0; max-height: 55%; }
+}

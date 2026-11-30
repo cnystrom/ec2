@@ -12,9 +12,9 @@ from zoneinfo import ZoneInfo
 
 from . import auth, paths
 from .engine import (EngineError, GameSession, _clean_name, DIFFICULTIES, assign_ai_empire_names,
-                     assign_ai_strategies)
+                     assign_ai_strategies, parse_map_size, parse_player_count, _size_error)
 
-from estcon.state import GRID
+from estcon.state import GRID, resolve_galaxy_size
 from estcon import config as ec_config
 from estcon import dropin
 from estcon import state
@@ -258,14 +258,20 @@ def create_lobby(
     host_homeworld: str = "Homeworld",
     host_pin: str,
     host_seat: int = 1,
+    size: int | None = None,
+    map_size: int | None = None,
+    galaxy_size: int | None = None,
 ) -> dict:
     if paths.game_count(root) >= MAX_GAMES:
         raise EngineError(f"This server already has the maximum of {MAX_GAMES} games.", 429)
-    if players not in GRID:
-        raise EngineError(
-            "Galaxy size follows the EC1 rules: 4 empires (18×18), "
-            "9 (27×27), 16 (36×36) or 25 (45×45)."
-        )
+    players = parse_player_count(players)
+    try:
+        raw_size = size if size is not None else (map_size if map_size is not None else galaxy_size)
+        size = resolve_galaxy_size(players, parse_map_size(raw_size))
+    except EngineError:
+        raise
+    except (TypeError, ValueError) as exc:
+        raise _size_error(exc) from exc
     mode = (mode or "ready").strip().lower().replace("-", "").replace("_", "")
     if mode in ("readyup", "ready"):
         mode = "ready"
@@ -315,7 +321,7 @@ def create_lobby(
         "status": "lobby",
         "mode": mode,
         "players": players,
-        "size": GRID[players],
+        "size": size,
         "seed": seed,
         "difficulty": difficulty,
         "host_seat": host_seat,
@@ -413,7 +419,7 @@ def start_game(root, game_id: str, seat: int) -> dict:
         if rec.get("claimed") and not rec.get("rogue"):
             humans[i] = rec
 
-    g = state.new_game(str(path), players=players, seed=seed)
+    g = state.new_game(str(path), players=players, seed=seed, size=lobby.get("size"))
     for e, pl in enumerate(g.players, 1):
         if e in humans:
             rec = humans[e]

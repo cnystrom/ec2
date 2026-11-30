@@ -31,6 +31,7 @@ STATIC_EXACT = {
     "/js/battle.js",
     "/js/audio.js",
     "/js/lobby.js",
+    "/js/roster.js",
 }
 ASSET_PREFIX = "/assets/"
 ASSET_EXTS = {".png", ".webp", ".svg", ".jpg", ".jpeg", ".gif"}
@@ -436,6 +437,9 @@ def handle_lobby_route(app: App, method: str, route: str, body: dict, ctx: Reque
                     app.data_dir,
                     name=body.get("name") or body.get("game_name") or "New Game",
                     players=int(body.get("players") or body.get("empires") or 4),
+                    galaxy_size=body.get("galaxy_size") if body.get("galaxy_size") is not None else (
+                        body.get("map_size") if body.get("map_size") is not None else body.get("size")
+                    ),
                     mode=body.get("mode") or body.get("turn_mode") or "ready",
                     seed=body.get("seed"),
                     difficulty=body.get("difficulty") or "classic",
@@ -625,6 +629,9 @@ def handle_api(app: App, method: str, route: str, body: dict, ctx: "RequestCtx |
                 difficulty=body.get("difficulty") or "classic",
                 data_root=app.data_dir,
                 handle=body.get("handle") or "PLAYER",
+                galaxy_size=body.get("galaxy_size") if body.get("galaxy_size") is not None else (
+                    body.get("map_size") if body.get("map_size") is not None else body.get("size")
+                ),
             )
             app.set_session(sess)
             return sess.view(), 201
@@ -632,6 +639,10 @@ def handle_api(app: App, method: str, route: str, body: dict, ctx: "RequestCtx |
     if route in ("/game", "/game/state") and method in ("GET", "HEAD"):
         with app.lock:
             return app.session().view(), 200
+
+    if route in ("/game/reports", "/game/command-reports") and method in ("GET", "HEAD"):
+        with app.lock:
+            return app.session().command_reports(), 200
 
     if route == "/game/tax" and method == "POST":
         with app.lock:
