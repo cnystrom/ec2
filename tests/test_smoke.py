@@ -32,6 +32,8 @@ class SmokeTest(DataTest):
             status, ctype, body = pull("/ec2/")
             self.assertEqual(status, 200)
             self.assertIn(b"Esterian Conquest 2", body)
+            self.assertIn(b"EC2 v0.3", body)
+            self.assertNotIn(b"Phase 3", body)
 
             status, ctype, body = pull("/css/app.css")
             self.assertEqual(status, 200)
