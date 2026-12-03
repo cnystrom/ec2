@@ -78,6 +78,20 @@ export class LobbyBrowser {
             </select>
           </label>
         </div>
+        <label for="lobby-difficulty">Difficulty
+          <select id="lobby-difficulty" name="difficulty">
+            <option value="classic" selected>Classic</option>
+            <option value="easy">Easy</option>
+            <option value="normal">Normal</option>
+            <option value="hard">Hard</option>
+          </select>
+        </label>
+        <label for="lobby-classic" id="lobby-classic-wrap">Classic rules
+          <select id="lobby-classic" name="classic">
+            <option value="original" selected>Original (as the BBS game played)</option>
+            <option value="improved">Improved (empires name their planets)</option>
+          </select>
+        </label>
         <label for="lobby-mode">Turn mode
           <select id="lobby-mode" name="mode">
             <option value="ready" selected>Ready-Up — play when every human is ready</option>
@@ -134,6 +148,13 @@ export class LobbyBrowser {
       const sync = () => { timeWrap.hidden = mode.value !== "daily"; };
       mode.addEventListener("change", sync);
       sync();
+    }
+    const diff = this.root.querySelector("#lobby-difficulty");
+    const classicWrap = this.root.querySelector("#lobby-classic-wrap");
+    if (diff && classicWrap) {
+      const syncC = () => { classicWrap.hidden = diff.value !== "classic"; };
+      diff.addEventListener("change", syncC);
+      syncC();
     }
   }
 
@@ -194,6 +215,8 @@ export class LobbyBrowser {
           homeworld_name: data.get("homeworld_name"),
           pin: data.get("pin"),
           seed: data.get("seed") || undefined,
+          difficulty: data.get("difficulty") || "classic",
+          classic: data.get("classic") || "original",
         };
         const result = await api.createLobby(body);
         this.onToast("Lobby created. Invite others, then start when you're ready.");

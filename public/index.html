@@ -158,11 +158,17 @@
           </label>
         </div>
         <label>Difficulty
-          <select name="difficulty">
+          <select name="difficulty" id="solo-difficulty">
             <option value="classic" selected>Classic</option>
             <option value="easy">Easy</option>
             <option value="normal">Normal</option>
             <option value="hard">Hard</option>
+          </select>
+        </label>
+        <label for="solo-classic" id="solo-classic-wrap">Classic rules
+          <select id="solo-classic" name="classic">
+            <option value="original" selected>Original (as the BBS game played)</option>
+            <option value="improved">Improved (empires name their planets)</option>
           </select>
         </label>
         <label for="solo-seed">Seed <span class="optional">(optional)</span>

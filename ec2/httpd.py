@@ -443,6 +443,9 @@ def handle_lobby_route(app: App, method: str, route: str, body: dict, ctx: Reque
                     mode=body.get("mode") or body.get("turn_mode") or "ready",
                     seed=body.get("seed"),
                     difficulty=body.get("difficulty") or "classic",
+                    classic=body.get("classic") if body.get("classic") is not None else (
+                        body.get("classic_rules") if body.get("classic_rules") is not None else body.get("planet_names")
+                    ),
                     daily_time=body.get("daily_time") or body.get("turn_time"),
                     daily_tz=body.get("daily_tz") or body.get("timezone"),
                     host_empire=body.get("empire_name") or body.get("host_empire") or body.get("empire"),
@@ -627,6 +630,9 @@ def handle_api(app: App, method: str, route: str, body: dict, ctx: "RequestCtx |
                 seed=body.get("seed"),
                 homeworld_name=body.get("homeworld_name") or body.get("homeworld") or "Homeworld",
                 difficulty=body.get("difficulty") or "classic",
+                classic=body.get("classic") if body.get("classic") is not None else (
+                    body.get("classic_rules") if body.get("classic_rules") is not None else body.get("planet_names")
+                ),
                 data_root=app.data_dir,
                 handle=body.get("handle") or "PLAYER",
                 galaxy_size=body.get("galaxy_size") if body.get("galaxy_size") is not None else (

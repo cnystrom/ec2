@@ -174,6 +174,7 @@ export class CommandPanel {
       <img class="portrait" src="./assets/planets/${style}.png" alt="" width="160" height="160" onerror="this.style.display='none'">
       <h2>${esc(p.name)}</h2>
       <p class="coords">Sector (${p.x},${p.y})</p>
+      ${this.state?.planet_names || this.state?.empire?.planet_names ? `
       <details class="rename-world">
         <summary>Rename world</summary>
         <form class="name-prompt rename-form" data-x="${p.x}" data-y="${p.y}">
@@ -181,7 +182,7 @@ export class CommandPanel {
           <input id="rename-input" name="name" maxlength="20" required value="${esc(p.name)}">
           <button type="submit" class="btn slim primary">Rename</button>
         </form>
-      </details>
+      </details>` : ""}
       <div class="kv" style="margin-top:10px">
         <span>Production</span><span>${fmt(p.production)} / ${p.potential}</span>
         <span>Stored points</span><span>${fmt(p.stored)}</span>

@@ -11,7 +11,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from . import auth, paths
-from .engine import (EngineError, GameSession, _clean_name, DIFFICULTIES, assign_ai_empire_names,
+from .engine import (EngineError, GameSession, _clean_name, DIFFICULTIES, parse_classic_rules, assign_ai_empire_names,
                      assign_ai_strategies, parse_map_size, parse_player_count, _size_error)
 from .empires import name_computer_worlds
 
@@ -190,6 +190,8 @@ def public_lobby(lobby: dict, viewer_seat: int | None = None) -> dict:
         "kind": lobby.get("kind") or "multiplayer",
         "status": lobby.get("status") or "lobby",
         "mode": lobby.get("mode") or "ready",
+        "difficulty": lobby.get("difficulty") or "classic",
+        "classic": lobby.get("classic") or "original",
         "players": n,
         "size": lobby.get("size") or GRID.get(n),
         "year": lobby.get("year"),
@@ -253,6 +255,8 @@ def create_lobby(
     mode: str = "ready",
     seed: int | None = None,
     difficulty: str = "classic",
+    classic: str | None = None,
+    classic_rules: str | None = None,
     daily_time: str | None = None,
     daily_tz: str | None = None,
     host_empire: str,
@@ -283,6 +287,9 @@ def create_lobby(
     difficulty = (difficulty or "classic").strip().lower()
     if difficulty not in DIFFICULTIES:
         raise EngineError("Difficulty must be classic, easy, normal or hard.")
+    rules = parse_classic_rules(classic if classic is not None else classic_rules, difficulty)
+    if rules == "original" and difficulty != "classic":
+        raise EngineError("Classic rules 'original' applies only at classic difficulty.")
     name = _clean_name(name, "game name", limit=NAME_LIMIT) if name else "New Game"
     if len(name) > NAME_LIMIT:
         name = name[:NAME_LIMIT]
@@ -325,6 +332,7 @@ def create_lobby(
         "size": size,
         "seed": seed,
         "difficulty": difficulty,
+        "classic": rules,
         "host_seat": host_seat,
         "created": _now(tz_name).isoformat(),
         "daily_time": dtime if mode == "daily" else None,
@@ -414,6 +422,7 @@ def start_game(root, game_id: str, seat: int) -> dict:
     players = int(lobby["players"])
     seed = lobby.get("seed")
     difficulty = lobby.get("difficulty") or "classic"
+    rules = parse_classic_rules(lobby.get("classic") or lobby.get("classic_rules"), difficulty)
     humans = {}
     for i in range(1, players + 1):
         rec = (lobby.get("seats") or {}).get(str(i)) or {}
@@ -441,7 +450,8 @@ def start_game(root, game_id: str, seat: int) -> dict:
     assign_ai_empire_names(g.players, used_names=used, seed=seed)
     # Each computer empire gets a hidden strategy (EC2.CFG only).
     assign_ai_strategies(path, g.players, seed=seed, year=g.year)
-    name_computer_worlds(g, seed=seed)             # the worlds they start on
+    if rules == "improved":
+        name_computer_worlds(g, seed=seed)         # the worlds they start on
     for e, rogue in enumerate(g.players, 1):
         if rogue.active == dropin.ROGUE:
             rec = _seat_record(lobby, e)
@@ -451,7 +461,10 @@ def start_game(root, game_id: str, seat: int) -> dict:
             rec.pop("pin", None)
             rec["ready"] = False
     g.save()
-    ec_config.save(str(path), difficulty=difficulty, mode="classic", planet_names=True)
+    if rules == "improved":
+        ec_config.save(str(path), difficulty=difficulty, mode="classic", planet_names=True)
+    else:
+        ec_config.save(str(path), difficulty=difficulty, mode="classic")
 
     lobby["status"] = "playing"
     lobby["year"] = g.year
@@ -472,6 +485,7 @@ def start_game(root, game_id: str, seat: int) -> dict:
         "mode": lobby["mode"],
         "seed": seed,
         "difficulty": difficulty,
+        "classic": rules,
         "year": g.year,
         "players": players,
         "size": g.size,

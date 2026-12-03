@@ -605,6 +605,14 @@ async function boot() {
     }
   };
 
+  const soloDiff = $("solo-difficulty");
+  const soloClassicWrap = $("solo-classic-wrap");
+  const syncClassic = () => {
+    if (soloClassicWrap) soloClassicWrap.hidden = (soloDiff?.value || "classic") !== "classic";
+  };
+  soloDiff?.addEventListener("change", syncClassic);
+  syncClassic();
+
   $("new-game-form").addEventListener("submit", async (e) => {
     e.preventDefault();
     const fd = new FormData(e.target);
@@ -615,6 +623,7 @@ async function boot() {
       players: Number(fd.get("players") || 4),
       galaxy_size: Number(fd.get("galaxy_size") || fd.get("map_size") || 18),
       difficulty: String(fd.get("difficulty") || "classic"),
+      classic: String(fd.get("classic") || "original"),
     };
     if (seedRaw) body.seed = Number(seedRaw);
     const btn = $("btn-new-game");

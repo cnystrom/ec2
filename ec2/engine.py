@@ -60,6 +60,7 @@ NAME_LIMIT = 20
 MAX_BODY_NAME = 40
 TAX_MIN, TAX_MAX = 0, 100
 DIFFICULTIES = ("classic", "easy", "normal", "hard")
+CLASSIC_RULES = ("original", "improved")
 
 UNIT_BY_ALIAS = {}
 for _u, _n in UNIT_NAMES.items():
@@ -134,6 +135,23 @@ def _clean_name(value: Any, field: str = "name", limit: int | None = None) -> st
         name = name[:cap]
     return name
 
+
+
+def parse_classic_rules(value, difficulty: str = "classic") -> str:
+    """`original` or `improved`. Default is original at classic difficulty,
+    improved at easy, normal and hard (the default for a new classic game
+    and for any existing classic game with no setting)."""
+    difficulty = (difficulty or "classic").strip().lower()
+    if value is None or value == "":
+        return "original" if difficulty == "classic" else "improved"
+    text = str(value).strip().lower()
+    if text in CLASSIC_RULES:
+        return text
+    if text in ("on", "true", "yes"):
+        return "improved"
+    if text in ("off", "false", "no"):
+        return "original"
+    raise EngineError("Classic rules must be original or improved.")
 
 
 def parse_player_count(value: Any, default: int = 4) -> int:
@@ -313,6 +331,8 @@ class GameSession:
         seed: int | None = None,
         homeworld_name: str = "Homeworld",
         difficulty: str = "classic",
+        classic: str | None = None,
+        classic_rules: str | None = None,
         data_root: str | Path | None = None,
         handle: str = "PLAYER",
         size: int | None = None,
@@ -330,6 +350,10 @@ class GameSession:
         difficulty = (difficulty or "classic").strip().lower()
         if difficulty not in DIFFICULTIES:
             raise EngineError("Difficulty must be classic, easy, normal or hard.")
+        rules = parse_classic_rules(
+            classic if classic is not None else classic_rules, difficulty)
+        if rules == "original" and difficulty != "classic":
+            raise EngineError("Classic rules 'original' applies only at classic difficulty.")
         empire_name = _clean_name(empire_name, "empire name")
         homeworld_name = _clean_name(homeworld_name or "Homeworld", "homeworld name")
         if seed is not None:
@@ -366,12 +390,17 @@ class GameSession:
         assign_ai_empire_names(g.players, used_names=[empire_name], seed=seed)
         # Each computer empire gets a hidden strategy (EC2.CFG only).
         assign_ai_strategies(game_path, g.players, seed=seed, year=g.year)
-        # ...and names the world it starts on, to fit its empire name.
-        name_computer_worlds(g, seed=seed)
+        if rules == "improved":
+            # names the world each computer empire starts on, to fit its empire name
+            name_computer_worlds(g, seed=seed)
 
         g.save()
-        # EC2 games always have planet naming on, whatever the difficulty.
-        ec_config.save(str(game_path), difficulty=difficulty, mode="classic", planet_names=True)
+        # Improved (and easy/normal/hard) stores planet_names on; a classic
+        # original game leaves the key off so it stays the BBS original.
+        if rules == "improved":
+            ec_config.save(str(game_path), difficulty=difficulty, mode="classic", planet_names=True)
+        else:
+            ec_config.save(str(game_path), difficulty=difficulty, mode="classic")
 
         meta = {
             "kind": "solo",
@@ -381,6 +410,7 @@ class GameSession:
             "homeworld_name": homeworld_name,
             "seed": seed,
             "difficulty": difficulty,
+            "classic": rules,
             "handle": handle,
         }
         sess = cls(data_root=root, game_path=game_path, emp=PLAYER_EMPIRE, meta=meta,
@@ -700,7 +730,7 @@ class GameSession:
         return self.set_order(fleet_number, R.NONE)
 
     def name_world(self, x: int, y: int, name: str) -> dict:
-        """Name a new colony, or rename any world of the player's own."""
+        """Name a new colony, or (when planet naming is on) rename any world of the player's own."""
         p = self.planet_at(x, y)
         name = _clean_name(name, "world name")
         try:
@@ -709,6 +739,8 @@ class GameSession:
             ec_planets = None
         if ec_planets is not None and ec_planets.clean_name(name) is None:
             raise EngineError("That name can't be used for a world. Try another.")
+        if p.name != "Not Named Yet" and not ec_config.planet_names(str(self.game_path)):
+            raise EngineError("Renaming a world is part of the improved game.")
         previous = p.name
         p.name = name
         it = self.g.intel_for(self.emp, self.g.planet_no(p))
@@ -763,13 +795,14 @@ class GameSession:
             "battles": battles,
         }
 
+    def classic_rules(self) -> str:
+        return "improved" if ec_config.planet_names(str(self.game_path)) else "original"
+
     def _ensure_planet_names(self) -> None:
-        """EC2 games name their worlds. A game made before planet naming has no
-        setting for it, so turn it on once; computer empires then name the
-        worlds they hold on this turn (an older save's "Not Named Yet" ones)."""
-        cfg = ec_config.load(str(self.game_path))
-        if "planet_names" not in cfg:
-            ec_config.save(str(self.game_path), planet_names=True)
+        """Nothing to migrate: a game with no planet_names key follows the
+        EC1 default (on at easy and up, off at classic), so existing classic
+        games stay the original play."""
+        return
 
     def unnamed_worlds(self) -> list[dict]:
         out = []
@@ -1466,6 +1499,8 @@ class GameSession:
             "batteries": sum(p.batteries for p in own),
             "autopilot": bool(pl.autopilot),
             "difficulty": self.meta.get("difficulty") or ec_config.difficulty(str(self.game_path)),
+            "classic": self.classic_rules(),
+            "planet_names": ec_config.planet_names(str(self.game_path)),
             "seed": self.meta.get("seed"),
             "size": g.size,
             "players": g.nplayers,
@@ -1536,6 +1571,8 @@ class GameSession:
             "year": self.g.year,
             "size": self.g.size,
             "players": self.g.nplayers,
+            "classic": self.classic_rules(),
+            "planet_names": ec_config.planet_names(str(self.game_path)),
             "empire": summary,
             "fleets": fleets,
             "worlds": worlds,
@@ -1621,6 +1658,8 @@ class GameSession:
             "year": g.year,
             "size": g.size,
             "players": g.nplayers,
+            "classic": self.classic_rules(),
+            "planet_names": ec_config.planet_names(str(self.game_path)),
             "empire": empire,
             "empires": empires,
             "planets": planets,
@@ -1673,6 +1712,7 @@ def catalog() -> dict:
         "galaxy_sizes": [{"size": n, "label": GALAXY_SIZE_LABELS[n]} for n in GALAXY_SIZES],
         "classic_pairings": classic,
         "difficulties": list(DIFFICULTIES),
+        "classic_rules": list(CLASSIC_RULES),
         "roe_note": (
             "A fleet in a system you own always defends, regardless of its ROE. "
             "Mixed warship fleets get +10% strength per extra type."
@@ -1697,6 +1737,7 @@ def status_payload(data_root: str | Path | None = None) -> dict:
         "size": meta.get("size"),
         "seed": meta.get("seed"),
         "difficulty": meta.get("difficulty"),
+        "classic": meta.get("classic"),
         "game_id": meta.get("game_id") or "solo",
         "kind": meta.get("kind") or "solo",
         "catalog": catalog(),
