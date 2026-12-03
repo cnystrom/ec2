@@ -1,5 +1,5 @@
 # EC2 - public domain (Unlicense). See LICENSE.
-"""python -m ec2  — run the local EC2 v0.3 server."""
+"""python -m ec2  — run the local EC2 v0.4 server."""
 from __future__ import annotations
 
 import argparse
@@ -13,7 +13,7 @@ from .httpd import serve
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(
         prog="ec2",
-        description="Esterian Conquest 2 (EC2 v0.3) — local solo instant-turn server.",
+        description="Esterian Conquest 2 (EC2 v0.4) — local solo instant-turn server.",
     )
     p.add_argument("--host", default=os.environ.get("EC2_HOST", "127.0.0.1"),
                    help="Bind address (default 127.0.0.1; set 0.0.0.0 only on a trusted host).")

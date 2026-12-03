@@ -1,7 +1,7 @@
-# Esterian Conquest 2 (EC2 v0.3)
+# Esterian Conquest 2 (EC2 v0.4)
 
 A modern, web-playable command deck for **Esterian Conquest**, running the
-**real EC1 v2.2 rules and turn-resolution engine** (`estcon`). Solo instant-turn
+**real EC1 v2.3 rules and turn-resolution engine** (`estcon`). Solo instant-turn
 and multiplayer lobbies share the same rules engine: an interactive star map,
 planet and fleet command panels, full EC1 fleet and ground orders, diplomacy
 and inter-empire mail, animated 2D battle replay, synthesized sci-fi audio,
@@ -14,7 +14,7 @@ through relative URLs.
 ## Requirements
 
 - Python 3.11+ (3.12 / 3.13 fine)
-- The EC1 v2.2 engine on `PYTHONPATH` or at `EC2_ESTCON_PATH`
+- The EC1 v2.3 engine on `PYTHONPATH` or at `EC2_ESTCON_PATH`
   (directory that contains the `estcon` package — for example
   `/workspace/esterian-conquest/estcon`)
 - No other Python dependencies; the frontend is zero-build ES modules

@@ -59,7 +59,7 @@ class WalkthroughTests(DataTest):
             self.assertEqual(status, 200, msg=path)
             self.assertIn("text/html", headers.get("Content-Type", ""), msg=path)
             self.assertIn(b"Esterian Conquest 2", body)
-            self.assertIn(b"EC2 v0.3", body)
+            self.assertIn(b"EC2 v0.4", body)
             self.assertIn(b"Visual Walkthrough", body)
             self.assertNotIn(b"Phase 3", body)
             self.assertIn(b'href="/ec2/"', body)
