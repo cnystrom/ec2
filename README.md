@@ -59,6 +59,14 @@ Phase 1 command deck:
   missions, cancel/change before ending the turn
 - End Turn runs `estcon.maint` + AI Rogues and fills the Turn Report
   drawer (Jump to Sector, world-naming prompt for new colonies)
+- Planet names: computer empires name the worlds they start on, found or
+  conquer to fit their empire (Lyra Star Empire: Sheliak, Harp's Rest), never
+  repeating a name in a game; you name new colonies and can rename any of
+  your worlds from its panel ("Rename world", `POST /api/game/name-world`).
+  Rankings show each empire's capital once you have scouted it. This needs the
+  EC1 engine from `estcon` 2.2 with planet naming (IMPROVEMENTS 24); with an
+  older engine the computer's worlds stay "Not Named Yet". Saved games from
+  before planet names get the setting on their next turn.
 - Andy's art packs are wired in `public/assets/` (ships, planets, emblems,
   deep-space backdrop, and Phase 2 combat FX). See `ASSETS-FOR-ANDY.md`.
 

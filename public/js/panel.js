@@ -20,6 +20,7 @@ export class CommandPanel {
     this.root.addEventListener("input", (e) => this._onInput(e));
     this.root.addEventListener("click", (e) => this._onClick(e));
     this.root.addEventListener("change", (e) => this._onInput(e));
+    this.root.addEventListener("submit", (e) => this._onSubmit(e));
   }
 
   setState(state) {
@@ -173,6 +174,14 @@ export class CommandPanel {
       <img class="portrait" src="./assets/planets/${style}.png" alt="" width="160" height="160" onerror="this.style.display='none'">
       <h2>${esc(p.name)}</h2>
       <p class="coords">Sector (${p.x},${p.y})</p>
+      <details class="rename-world">
+        <summary>Rename world</summary>
+        <form class="name-prompt rename-form" data-x="${p.x}" data-y="${p.y}">
+          <label class="visually-hidden" for="rename-input">World name</label>
+          <input id="rename-input" name="name" maxlength="20" required value="${esc(p.name)}">
+          <button type="submit" class="btn slim primary">Rename</button>
+        </form>
+      </details>
       <div class="kv" style="margin-top:10px">
         <span>Production</span><span>${fmt(p.production)} / ${p.potential}</span>
         <span>Stored points</span><span>${fmt(p.stored)}</span>
@@ -382,6 +391,20 @@ export class CommandPanel {
         const lab = this.root.querySelector("#commission-roe-label");
         if (lab) lab.textContent = roeLabel(this.state, Number(t.value));
       }
+    } catch (err) {
+      this.onToast(err.message);
+    }
+  }
+
+  async _onSubmit(e) {
+    const form = e.target.closest("form.rename-form");
+    if (!form) return;
+    e.preventDefault();
+    const name = String(new FormData(form).get("name") || "").trim();
+    try {
+      const r = await api.nameWorld(Number(form.dataset.x), Number(form.dataset.y), name);
+      this.onToast(`${r.previous || "The world"} is now called ${r.name}.`);
+      await this.onRefresh();
     } catch (err) {
       this.onToast(err.message);
     }

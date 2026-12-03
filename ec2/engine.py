@@ -19,6 +19,7 @@ from .empires import (
     assign_ai_empire_names,
     assign_ai_strategies,
     emblem_key,
+    name_computer_worlds,
     pick_ai_empire_names,
 )
 
@@ -365,9 +366,12 @@ class GameSession:
         assign_ai_empire_names(g.players, used_names=[empire_name], seed=seed)
         # Each computer empire gets a hidden strategy (EC2.CFG only).
         assign_ai_strategies(game_path, g.players, seed=seed, year=g.year)
+        # ...and names the world it starts on, to fit its empire name.
+        name_computer_worlds(g, seed=seed)
 
         g.save()
-        ec_config.save(str(game_path), difficulty=difficulty, mode="classic")
+        # EC2 games always have planet naming on, whatever the difficulty.
+        ec_config.save(str(game_path), difficulty=difficulty, mode="classic", planet_names=True)
 
         meta = {
             "kind": "solo",
@@ -696,13 +700,21 @@ class GameSession:
         return self.set_order(fleet_number, R.NONE)
 
     def name_world(self, x: int, y: int, name: str) -> dict:
+        """Name a new colony, or rename any world of the player's own."""
         p = self.planet_at(x, y)
         name = _clean_name(name, "world name")
+        try:
+            from estcon import planets as ec_planets
+        except ImportError:                      # an EC1 engine without planet naming
+            ec_planets = None
+        if ec_planets is not None and ec_planets.clean_name(name) is None:
+            raise EngineError("That name can't be used for a world. Try another.")
+        previous = p.name
         p.name = name
         it = self.g.intel_for(self.emp, self.g.planet_no(p))
         it.name = name
         self.save()
-        return {"x": p.x, "y": p.y, "name": p.name}
+        return {"x": p.x, "y": p.y, "name": p.name, "previous": previous}
 
     def end_turn(self, seed: int | None = None, turn_cls=None) -> dict:
         from .replay import RecordingTurn, attach_battle_ids, store_replays, take_replays
@@ -711,6 +723,7 @@ class GameSession:
         self.me().last_year = year_before
         self.save()
         RecordingTurn.last_instance = None
+        self._ensure_planet_names()
         # The real EC1 turn program: economy, movement, combat, AI Rogues.
         try:
             maint.run(
@@ -749,6 +762,14 @@ class GameSession:
             "unnamed_worlds": self.unnamed_worlds(),
             "battles": battles,
         }
+
+    def _ensure_planet_names(self) -> None:
+        """EC2 games name their worlds. A game made before planet naming has no
+        setting for it, so turn it on once; computer empires then name the
+        worlds they hold on this turn (an older save's "Not Named Yet" ones)."""
+        cfg = ec_config.load(str(self.game_path))
+        if "planet_names" not in cfg:
+            ec_config.save(str(self.game_path), planet_names=True)
 
     def unnamed_worlds(self) -> list[dict]:
         out = []
@@ -1227,6 +1248,7 @@ class GameSession:
                 "rogue": pl.active == dropin.ROGUE,
                 "active": bool(pl.active),
                 "emblem": emblem_key(e, yours=(e == self.emp), name=pl.name),
+                "capital": self._known_capital_name(e),
             })
         inbox = self.mail_inbox()
         unread = sum(1 for m in inbox if m["unread"])
@@ -1449,6 +1471,21 @@ class GameSession:
             "players": g.nplayers,
         }
 
+    def _known_capital_name(self, e: int) -> str | None:
+        """The name of empire e's capital, if the player knows it: their own,
+        or one their database shows as that empire's world."""
+        pl = self.g.player(e)
+        pno = int(pl.capital)
+        if not 1 <= pno <= len(self.g.planets):
+            return None
+        if e == self.emp:
+            return self.g.planets[pno - 1].name.strip() or None
+        it = self.g.intel_for(self.emp, pno)
+        name = (it.name or "").strip()
+        if it.owner != e or not name or name in ("UNKNOWN", "Not Named Yet"):
+            return None
+        return name
+
     def _ranking_rows(self) -> list[dict]:
         rows = []
         active = [o for o in self.g.players if o.active]
@@ -1478,6 +1515,7 @@ class GameSession:
                 "status": status,
                 "relation": relation,
                 "emblem": emblem_key(e, yours=(e == self.emp), name=other.name),
+                "capital": self._known_capital_name(e),
             })
         return rows
 

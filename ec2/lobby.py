@@ -13,6 +13,7 @@ from zoneinfo import ZoneInfo
 from . import auth, paths
 from .engine import (EngineError, GameSession, _clean_name, DIFFICULTIES, assign_ai_empire_names,
                      assign_ai_strategies, parse_map_size, parse_player_count, _size_error)
+from .empires import name_computer_worlds
 
 from estcon.state import GRID, resolve_galaxy_size
 from estcon import config as ec_config
@@ -440,6 +441,7 @@ def start_game(root, game_id: str, seat: int) -> dict:
     assign_ai_empire_names(g.players, used_names=used, seed=seed)
     # Each computer empire gets a hidden strategy (EC2.CFG only).
     assign_ai_strategies(path, g.players, seed=seed, year=g.year)
+    name_computer_worlds(g, seed=seed)             # the worlds they start on
     for e, rogue in enumerate(g.players, 1):
         if rogue.active == dropin.ROGUE:
             rec = _seat_record(lobby, e)
@@ -449,7 +451,7 @@ def start_game(root, game_id: str, seat: int) -> dict:
             rec.pop("pin", None)
             rec["ready"] = False
     g.save()
-    ec_config.save(str(path), difficulty=difficulty, mode="classic")
+    ec_config.save(str(path), difficulty=difficulty, mode="classic", planet_names=True)
 
     lobby["status"] = "playing"
     lobby["year"] = g.year

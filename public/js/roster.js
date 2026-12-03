@@ -374,6 +374,7 @@ export class CommandRoster {
       return `<tr class="roster-row ${s.yours ? "yours" : ""} ${s.status === "Defeated" || s.status === "idle" ? "dead" : ""}" data-filter-empire="${s.id}">
         <td>${s.id}</td>
         <td>${esc(s.name)}${s.rogue && !s.yours ? ' <span class="muted">Rogues</span>' : ""}</td>
+        <td>${s.capital ? esc(s.capital) : '<span class="muted">—</span>'}</td>
         <td>${s.planets ?? "—"} <span class="muted">(${s.planets_prev ?? s.planets ?? "—"})</span></td>
         <td>${fmt(s.production)} <span class="muted">(${s.production_prev ?? fmt(s.production)})</span></td>
         <td>${esc(s.status || "—")}</td>
@@ -390,7 +391,7 @@ export class CommandRoster {
       </div>
       <div class="table-wrap">
         <table class="standings roster-table">
-          <thead><tr><th>ID</th><th>Empire</th><th>Planets</th><th>Production</th><th>Status</th><th>Relation</th></tr></thead>
+          <thead><tr><th>ID</th><th>Empire</th><th>Capital</th><th>Planets</th><th>Production</th><th>Status</th><th>Relation</th></tr></thead>
           <tbody>${body}</tbody>
         </table>
       </div>`;

@@ -159,6 +159,20 @@ def assign_ai_empire_names(players, used_names=None, seed: int | None = None, rn
     return names
 
 
+def name_computer_worlds(g, seed: int | None = None, rng=None) -> list[tuple[int, str, str]]:
+    """Give every world a computer-run empire holds (its homeworld at the
+    start of a game) a name that fits the empire, using the EC1 engine's
+    planet naming. Call it after the empires have their final names. Does
+    nothing, and returns [], with an EC1 engine that has no planet naming."""
+    try:
+        from estcon import planets
+    except ImportError:
+        return []
+    if rng is None:
+        rng = random.Random(int(seed) * 7919 + 23) if seed is not None else random.Random()
+    return planets.name_computer_planets(g, rng=rng)
+
+
 AI_STRATEGY_SWITCH_CHANCE = 0.02
 
 

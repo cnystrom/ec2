@@ -309,6 +309,10 @@ input[type="range"] { padding: 0; accent-color: var(--cyan); width: 100%; }
 }
 
 .name-prompt { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+.rename-world { margin: 6px 0 4px; }
+.rename-world summary { cursor: pointer; font-size: 0.85rem; opacity: 0.8; }
+.rename-world .name-prompt { flex-direction: row; align-items: center; }
+.rename-world .name-prompt input { flex: 1; min-width: 0; }
 
 @media (max-width: 880px) {
   :root { --hud-h: auto; }
