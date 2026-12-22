@@ -17,6 +17,29 @@ export function shipSummary(ships) {
   return parts.join(" · ");
 }
 
+// EC1 v2.3.1 ship-list parity: the improved game lists warships largest first
+// (BB, CA, DD, then scouts, transports, ETACs). The original game keeps the
+// order the ships arrive in (destroyer first), as EC2 always showed it.
+export const SHIP_ORDER_IMPROVED = ["battleship", "cruiser", "destroyer", "scout", "transport", "etac", "starbase"];
+
+export function isImprovedRules(state) {
+  return !!state && (state.classic === "improved" || (state.classic == null && state.planet_names === true));
+}
+
+/** [key, count] pairs of a ships/stardock object in the display order for this game's rules. */
+export function shipEntries(ships, state) {
+  const entries = Object.entries(ships || {});
+  if (!isImprovedRules(state)) return entries;
+  const rank = (k) => {
+    const i = SHIP_ORDER_IMPROVED.indexOf(k);
+    return i < 0 ? SHIP_ORDER_IMPROVED.length : i;
+  };
+  return entries
+    .map((e, i) => [e, i])
+    .sort((a, b) => rank(a[0][0]) - rank(b[0][0]) || a[1] - b[1])
+    .map(([e]) => e);
+}
+
 export function isFleetIdle(f) {
   return !f || !f.mission || f.idle === true;
 }
@@ -157,9 +180,11 @@ export class CommandRoster {
         <table class="standings roster-table">
           <thead><tr><th>Unit</th><th>Active duty</th><th>In stardock</th></tr></thead>
           <tbody>
-            ${row("destroyer", "Destroyers")}
+            ${isImprovedRules(st) ? `${row("battleship", "Battleships")}
             ${row("cruiser", "Cruisers")}
-            ${row("battleship", "Battleships")}
+            ${row("destroyer", "Destroyers")}` : `${row("destroyer", "Destroyers")}
+            ${row("cruiser", "Cruisers")}
+            ${row("battleship", "Battleships")}`}
             ${row("scout", "Scouts")}
             ${row("transport", "Transports")}
             ${row("etac", "ETACs")}

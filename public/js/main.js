@@ -4,7 +4,7 @@ import { StarMap, drawMinimap } from "./map.js";
 import { CommandPanel } from "./panel.js";
 import { TurnReport } from "./report.js";
 import { DiplomacyPanel } from "./diplomacy.js";
-import { CommandRoster } from "./roster.js";
+import { CommandRoster, shipEntries } from "./roster.js";
 import { BattleReplay } from "./battle.js";
 import * as audio from "./audio.js";
 import { LobbyBrowser } from "./lobby.js";
@@ -172,7 +172,7 @@ function tooltipHTML(hit) {
   if (hit.type === "fleet") {
     const f = hit.fleet || state.fleets.find((x) => x.number === hit.number);
     if (!f) return "";
-    const ships = Object.entries(f.ships || {}).filter(([, n]) => n).map(([k, n]) => `${n} ${k}`).join(", ");
+    const ships = shipEntries(f.ships, state).filter(([, n]) => n).map(([k, n]) => `${n} ${k}`).join(", ");
     const extra = f.tt_loaded ? ` · ${f.tt_loaded} armies aboard` : "";
     const mixed = f.mixed_bonus ? ` · ${f.mixed_bonus_label} mixed` : "";
     return `<b>Fleet ${f.number}</b><div class="sub">(${f.x},${f.y}) · ${ships}${extra}${mixed}</div><div>${esc(f.order_text)}</div>`;

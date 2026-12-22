@@ -2,7 +2,7 @@
 
 import * as api from "./api.js";
 import { flagshipKind } from "./assets.js";
-import { isFleetIdle, objectsInSector, shipSummary } from "./roster.js";
+import { isFleetIdle, objectsInSector, shipEntries, shipSummary } from "./roster.js";
 
 const UNIT_ORDER = ["scout", "destroyer", "cruiser", "battleship", "transport", "etac", "starbase", "army", "battery"];
 
@@ -164,7 +164,7 @@ export class CommandPanel {
       </div>`;
     }).join("");
     const dock = p.stardock || {};
-    const dockChips = Object.entries(dock).filter(([, n]) => n > 0)
+    const dockChips = shipEntries(dock, st).filter(([, n]) => n > 0)
       .map(([k, n]) => `<label class="chip"><input type="checkbox" data-dock="${k}" data-max="${n}" checked> <img class="unit-icon" src="./assets/ships/${k}-64.png" alt="" width="20" height="20" onerror="this.style.display='none'"> ${n} ${esc(labelUnit(st, k, n))}</label>`)
       .join("");
     const roes = (st.catalog?.roe || []).map((r) => `<option value="${r.value}">${r.value} — ${esc(r.label)}</option>`).join("");
@@ -229,7 +229,7 @@ export class CommandPanel {
   }
 
   _fleetHTML(st, f) {
-    const ships = Object.entries(f.ships || {}).filter(([, n]) => n > 0)
+    const ships = shipEntries(f.ships, st).filter(([, n]) => n > 0)
       .map(([k, n]) => `<span class="chip"><img class="unit-icon" src="./assets/ships/${k}-64.png" alt="" width="20" height="20" onerror="this.style.display='none'"> ${n} ${esc(labelUnit(st, k, n))}</span>`).join("") || "<span class='muted'>No ships</span>";
     const flag = flagshipKind(f);
     const roeOpts = (st.catalog?.roe || []).map((r) =>
@@ -310,7 +310,7 @@ export class CommandPanel {
     const merge = here.map((o) =>
       `<button type="button" class="btn slim" data-act="merge" data-fleet="${f.number}" data-host="${o.number}">Merge into Fleet ${o.number}</button>`
     ).join("");
-    const shipInputs = Object.entries(f.ships || {}).filter(([, n]) => n > 0).map(([k, n]) =>
+    const shipInputs = shipEntries(f.ships, st).filter(([, n]) => n > 0).map(([k, n]) =>
       `<label class="chip">${n} ${esc(labelUnit(st, k, n))}
         <input type="number" inputmode="numeric" min="0" max="${k === "transport" ? (f.tt_empty || n) : n}" value="0" data-split="${k}" style="width:3.5em" aria-label="Detach ${k}">
       </label>`

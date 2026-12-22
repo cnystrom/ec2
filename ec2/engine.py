@@ -751,6 +751,20 @@ class GameSession:
     def end_turn(self, seed: int | None = None, turn_cls=None) -> dict:
         from .replay import RecordingTurn, attach_battle_ids, store_replays, take_replays
 
+        # A bad seed used to reach the EC1 turn program and crash the request
+        # (dropped connection, traceback in the log). Check it before anything is saved.
+        if seed is not None and seed != "":
+            if isinstance(seed, bool):
+                raise EngineError("Seed must be a whole number.")
+            try:
+                if isinstance(seed, float) and not seed.is_integer():
+                    raise ValueError(seed)
+                seed = int(seed)
+            except (TypeError, ValueError, OverflowError) as exc:
+                raise EngineError("Seed must be a whole number.") from exc
+        else:
+            seed = None
+
         year_before = self.g.year
         self.me().last_year = year_before
         self.save()
